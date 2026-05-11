@@ -1,0 +1,5 @@
+services:
+  loyalty-api:
+    environment:
+      RabbitMq__Host: host.docker.internal
+      Erp__BaseUrl: http://host.docker.internal:8081

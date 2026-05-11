@@ -3,6 +3,19 @@
 ##
 ## Get latest from https://github.com/github/gitignore/blob/main/VisualStudio.gitignore
 
+**/bin/
+**/obj/
+**/.vs/
+**/TestResults/
+**/.idea/
+**/.vscode/
+
+cashdesk-data/
+*.db
+*.db-shm
+*.db-wal
+
+
 # User-specific files
 *.rsuser
 *.suo

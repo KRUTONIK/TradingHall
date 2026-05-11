@@ -1,0 +1,11 @@
+services:
+  cashdesk-email-api:
+    image: cashdeskemailserviceapi
+    build:
+      context: .
+      dockerfile: CashDeskEmailService.Api/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+    ports:
+      - "8085:8080"

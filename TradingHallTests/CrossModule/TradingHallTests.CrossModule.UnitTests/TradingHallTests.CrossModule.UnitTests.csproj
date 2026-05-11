@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\..\..\TradingHallERP\TradingHallERP.Application\TradingHallERP.Application.csproj" />
+    <ProjectReference Include="..\..\..\TradingHallERP\TradingHallERP.Api\TradingHallERP.Api.csproj" />
+    <ProjectReference Include="..\..\..\TradingHallERP\TradingHallERP.Infrastructure\TradingHallERP.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\LoyaltyServer\LoyaltyServer.Application\LoyaltyServer.Application.csproj" />
+    <ProjectReference Include="..\..\..\LoyaltyServer\LoyaltyServer.Api\LoyaltyServer.Api.csproj" />
+    <ProjectReference Include="..\..\..\LoyaltyServer\LoyaltyServer.Infrastructure\LoyaltyServer.Infrastructure.csproj" />
+  </ItemGroup>
+
+<ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" Version="9.0.0" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.1" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2">
+      <PrivateAssets>all</PrivateAssets>
+    </PackageReference>
+  </ItemGroup>
+  <PropertyGroup>
+    <TargetFramework>net9.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+</Project>

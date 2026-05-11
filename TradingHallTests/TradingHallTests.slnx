@@ -1,0 +1,20 @@
+<Solution>
+  <Project Path="CashDeskDesktop/TradingHallTests.CashDeskDesktop.IntegrationTests/TradingHallTests.CashDeskDesktop.IntegrationTests.csproj" />
+  <Project Path="CashDeskDesktop/TradingHallTests.CashDeskDesktop.UnitTests/TradingHallTests.CashDeskDesktop.UnitTests.csproj" />
+  <Project Path="CashDeskEmailService/TradingHallTests.CashDeskEmailService.IntegrationTests/TradingHallTests.CashDeskEmailService.IntegrationTests.csproj" />
+  <Project Path="CashDeskEmailService/TradingHallTests.CashDeskEmailService.UnitTests/TradingHallTests.CashDeskEmailService.UnitTests.csproj" />
+  <Project Path="CashDeskServer/TradingHallTests.CashDeskServer.IntegrationTests/TradingHallTests.CashDeskServer.IntegrationTests.csproj" />
+  <Project Path="CashDeskServer/TradingHallTests.CashDeskServer.UnitTests/TradingHallTests.CashDeskServer.UnitTests.csproj" />
+  <Project Path="CrossModule/TradingHallTests.CrossModule.IntegrationTests/TradingHallTests.CrossModule.IntegrationTests.csproj" />
+  <Project Path="CrossModule/TradingHallTests.CrossModule.UnitTests/TradingHallTests.CrossModule.UnitTests.csproj" />
+  <Project Path="LoyaltyDesktop/TradingHallTests.LoyaltyDesktop.App.IntegrationTests/TradingHallTests.LoyaltyDesktop.App.IntegrationTests.csproj" />
+  <Project Path="LoyaltyDesktop/TradingHallTests.LoyaltyDesktop.App.UnitTests/TradingHallTests.LoyaltyDesktop.App.UnitTests.csproj" />
+  <Project Path="LoyaltyDesktop/TradingHallTests.LoyaltyDesktop.IntegrationTests/TradingHallTests.LoyaltyDesktop.IntegrationTests.csproj" />
+  <Project Path="LoyaltyDesktop/TradingHallTests.LoyaltyDesktop.UnitTests/TradingHallTests.LoyaltyDesktop.UnitTests.csproj" />
+  <Project Path="LoyaltyServer/TradingHallTests.LoyaltyServer.IntegrationTests/TradingHallTests.LoyaltyServer.IntegrationTests.csproj" />
+  <Project Path="LoyaltyServer/TradingHallTests.LoyaltyServer.UnitTests/TradingHallTests.LoyaltyServer.UnitTests.csproj" />
+  <Project Path="LoyaltySmsService/TradingHallTests.LoyaltySmsService.IntegrationTests/TradingHallTests.LoyaltySmsService.IntegrationTests.csproj" />
+  <Project Path="LoyaltySmsService/TradingHallTests.LoyaltySmsService.UnitTests/TradingHallTests.LoyaltySmsService.UnitTests.csproj" />
+  <Project Path="TradingHallERP/TradingHallTests.TradingHallERP.IntegrationTests/TradingHallTests.TradingHallERP.IntegrationTests.csproj" />
+  <Project Path="TradingHallERP/TradingHallTests.TradingHallERP.UnitTests/TradingHallTests.TradingHallERP.UnitTests.csproj" />
+</Solution>

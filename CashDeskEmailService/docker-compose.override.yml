@@ -1,0 +1,4 @@
+services:
+  cashdesk-email-api:
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development

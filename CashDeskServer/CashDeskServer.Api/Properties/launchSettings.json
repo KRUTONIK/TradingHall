@@ -1,0 +1,12 @@
+{
+  "profiles": {
+    "CashDeskServer.Api": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development"
+      },
+      "applicationUrl": "https://localhost:61870;http://localhost:61871"
+    }
+  }
+}

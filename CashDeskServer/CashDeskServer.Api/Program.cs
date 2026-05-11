@@ -1,0 +1,334 @@
+using CashDeskServer.Api.Clients;
+using CashDeskServer.Api.Infrastructure.Persistence;
+using CashDeskServer.Api.Models.Sync;
+using CashDeskServer.Api.Services.Audit;
+using CashDeskServer.Api.Services.Fiscal;
+using CashDeskServer.Api.Services.Invoices;
+using CashDeskServer.Api.Services.Messaging;
+using CashDeskServer.Api.Services.Sync;
+using CashDeskServer.Api.State;
+using CashDeskServer.Api.Workstation;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Mvc;
+
+var builder = WebApplication.CreateBuilder(args);
+
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
+builder.Services.AddControllers();
+builder.Services.Configure<ApiBehaviorOptions>(options =>
+{
+    options.InvalidModelStateResponseFactory = _ =>
+        new BadRequestObjectResult(new { error = "Некорректный запрос" });
+});
+
+builder.Services.AddSingleton<WorkstationCodeProvider>();
+builder.Services.AddSingleton<CashDeskSessionState>();
+builder.Services.AddSingleton<IFiscalPrinterService, FiscalPrinterStubService>();
+builder.Services.Configure<SyncOptions>(builder.Configuration.GetSection("Sync"));
+builder.Services.AddDbContext<CashDeskLocalDbContext>(options =>
+{
+    var connectionString = builder.Configuration.GetConnectionString("CashDeskLocalDb")
+        ?? "Data Source=cashdesk-local.db";
+    options.UseSqlite(connectionString);
+});
+builder.Services.AddScoped<ILocalCashDeskStorage, EfLocalCashDeskStorage>();
+builder.Services.AddScoped<ICashOperationLogger, CashOperationLogger>();
+builder.Services.AddScoped<IInvoiceService, InvoiceService>();
+builder.Services.AddScoped<ISyncQueueProcessor, SyncQueueProcessor>();
+builder.Services.Configure<RabbitMqOptions>(builder.Configuration.GetSection("RabbitMq"));
+builder.Services.AddScoped<IReceiptUpdateProcessor, ReceiptUpdateProcessor>();
+if (builder.Configuration.GetValue("Sync:Enabled", true))
+{
+    builder.Services.AddHostedService<SyncQueueBackgroundService>();
+}
+if (builder.Configuration.GetValue("RabbitMq:Enabled", false))
+{
+    builder.Services.AddHostedService<RabbitMqReceiptUpdateConsumer>();
+}
+
+builder.Services.AddHttpClient<ErpClient>(client =>
+{
+    client.BaseAddress = new Uri(builder.Configuration["Erp:BaseUrl"] ?? "http://localhost:8081");
+});
+builder.Services.AddHttpClient<IEmailReceiptClient, EmailReceiptClient>(client =>
+{
+    client.BaseAddress = new Uri(builder.Configuration["CashDeskEmailService:BaseUrl"] ?? "http://localhost:8085");
+});
+
+var app = builder.Build();
+
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<CashDeskLocalDbContext>();
+    var connectionString = db.Database.GetConnectionString() ?? "Data Source=cashdesk-local.db";
+    EnsureSqliteDirectoryExists(connectionString);
+    await db.Database.EnsureCreatedAsync();
+    await EnsureLocalSchemaAsync(db);
+}
+
+app.UseSwagger();
+app.UseSwaggerUI();
+
+app.MapGet("/health/live", () => Results.Ok(new { status = "Alive" }));
+app.MapGet("/health/ready", async (ErpClient erp, CancellationToken ct) =>
+{
+    var erpReady = await erp.PingAsync(ct);
+
+    return Results.Ok(new
+    {
+        status = erpReady ? "Ready" : "Degraded",
+        erp = erpReady
+    });
+});
+
+app.MapControllers();
+app.Run();
+
+static void EnsureSqliteDirectoryExists(string connectionString)
+{
+    const string key = "Data Source=";
+    var start = connectionString.IndexOf(key, StringComparison.OrdinalIgnoreCase);
+    if (start < 0)
+    {
+        return;
+    }
+
+    var valueStart = start + key.Length;
+    var valueEnd = connectionString.IndexOf(';', valueStart);
+    var path = valueEnd < 0
+        ? connectionString[valueStart..]
+        : connectionString[valueStart..valueEnd];
+
+    path = path.Trim().Trim('"');
+    var directory = Path.GetDirectoryName(path);
+    if (!string.IsNullOrWhiteSpace(directory))
+    {
+        Directory.CreateDirectory(directory);
+    }
+}
+
+static async Task EnsureLocalSchemaAsync(CashDeskLocalDbContext db)
+{
+    await db.Database.OpenConnectionAsync();
+    try
+    {
+        var columns = await GetTableColumnsAsync(db, "local_receipts");
+
+        await AddColumnIfMissingAsync(
+            db,
+            columns,
+            "SyncStatus",
+            "ALTER TABLE local_receipts ADD COLUMN SyncStatus TEXT NOT NULL DEFAULT 'NotRequired'");
+        await AddColumnIfMissingAsync(
+            db,
+            columns,
+            "LastSyncError",
+            "ALTER TABLE local_receipts ADD COLUMN LastSyncError TEXT NULL");
+        await AddColumnIfMissingAsync(
+            db,
+            columns,
+            "SyncedAt",
+            "ALTER TABLE local_receipts ADD COLUMN SyncedAt TEXT NULL");
+        await AddColumnIfMissingAsync(
+            db,
+            columns,
+            "SyncTryCount",
+            "ALTER TABLE local_receipts ADD COLUMN SyncTryCount INTEGER NOT NULL DEFAULT 0");
+        await AddColumnIfMissingAsync(
+            db,
+            columns,
+            "CorrelationId",
+            "ALTER TABLE local_receipts ADD COLUMN CorrelationId TEXT NULL");
+        await AddColumnIfMissingAsync(
+            db,
+            columns,
+            "LastReceiptEventMessageId",
+            "ALTER TABLE local_receipts ADD COLUMN LastReceiptEventMessageId TEXT NULL");
+
+        await EnsureLocalInvoicesTableAsync(db);
+        await EnsureLocalReceiptPaymentsTableAsync(db);
+        await EnsureLocalEmailReceiptLogsTableAsync(db);
+        await EnsureCashOperationLogsTableAsync(db);
+        await EnsureProcessedReceiptEventsTableAsync(db);
+    }
+    finally
+    {
+        await db.Database.CloseConnectionAsync();
+    }
+}
+
+static async Task EnsureProcessedReceiptEventsTableAsync(CashDeskLocalDbContext db)
+{
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE TABLE IF NOT EXISTS processed_receipt_events (
+            Id INTEGER NOT NULL CONSTRAINT PK_processed_receipt_events PRIMARY KEY AUTOINCREMENT,
+            MessageId TEXT NOT NULL,
+            CorrelationId TEXT NULL,
+            LocalReceiptId TEXT NULL,
+            ProcessedAt TEXT NOT NULL
+        );
+        """);
+
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE UNIQUE INDEX IF NOT EXISTS IX_processed_receipt_events_MessageId
+        ON processed_receipt_events (MessageId);
+        """);
+}
+
+static async Task EnsureLocalEmailReceiptLogsTableAsync(CashDeskLocalDbContext db)
+{
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE TABLE IF NOT EXISTS local_email_receipt_logs (
+            Id INTEGER NOT NULL CONSTRAINT PK_local_email_receipt_logs PRIMARY KEY AUTOINCREMENT,
+            LocalReceiptId TEXT NOT NULL,
+            CustomerEmail TEXT NOT NULL,
+            MessageId TEXT NULL,
+            Status TEXT NOT NULL,
+            ErrorMessage TEXT NULL,
+            CreatedAt TEXT NOT NULL,
+            SentAt TEXT NULL
+        );
+        """);
+
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE INDEX IF NOT EXISTS IX_local_email_receipt_logs_LocalReceiptId
+        ON local_email_receipt_logs (LocalReceiptId);
+        """);
+}
+
+static async Task EnsureLocalReceiptPaymentsTableAsync(CashDeskLocalDbContext db)
+{
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE TABLE IF NOT EXISTS local_receipt_payments (
+            Id INTEGER NOT NULL CONSTRAINT PK_local_receipt_payments PRIMARY KEY AUTOINCREMENT,
+            LocalReceiptId TEXT NOT NULL,
+            PaymentType TEXT NOT NULL,
+            Amount TEXT NOT NULL,
+            PaidAt TEXT NOT NULL,
+            CONSTRAINT FK_local_receipt_payments_local_receipts_LocalReceiptId
+                FOREIGN KEY (LocalReceiptId) REFERENCES local_receipts (LocalReceiptId) ON DELETE CASCADE
+        );
+        """);
+
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE INDEX IF NOT EXISTS IX_local_receipt_payments_LocalReceiptId
+        ON local_receipt_payments (LocalReceiptId);
+        """);
+}
+
+static async Task EnsureLocalInvoicesTableAsync(CashDeskLocalDbContext db)
+{
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE TABLE IF NOT EXISTS local_invoices (
+            Id INTEGER NOT NULL CONSTRAINT PK_local_invoices PRIMARY KEY AUTOINCREMENT,
+            InvoiceNumber TEXT NOT NULL,
+            LocalReceiptId TEXT NOT NULL,
+            ErpReceiptId INTEGER NOT NULL,
+            ShiftId TEXT NOT NULL,
+            CustomerPhone TEXT NULL,
+            CashierName TEXT NULL,
+            WorkstationCode TEXT NOT NULL,
+            TotalAmount TEXT NOT NULL,
+            CreatedAt TEXT NOT NULL,
+            PrintedAt TEXT NULL,
+            Status TEXT NOT NULL,
+            InvoiceText TEXT NOT NULL
+        );
+        """);
+
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE UNIQUE INDEX IF NOT EXISTS IX_local_invoices_InvoiceNumber
+        ON local_invoices (InvoiceNumber);
+        """);
+
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE UNIQUE INDEX IF NOT EXISTS IX_local_invoices_LocalReceiptId
+        ON local_invoices (LocalReceiptId);
+        """);
+
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE INDEX IF NOT EXISTS IX_local_invoices_ShiftId
+        ON local_invoices (ShiftId);
+        """);
+}
+
+static async Task EnsureCashOperationLogsTableAsync(CashDeskLocalDbContext db)
+{
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE TABLE IF NOT EXISTS cash_operation_logs (
+            Id INTEGER NOT NULL CONSTRAINT PK_cash_operation_logs PRIMARY KEY AUTOINCREMENT,
+            OperationId TEXT NOT NULL,
+            ShiftId TEXT NULL,
+            LocalReceiptId TEXT NULL,
+            OperationType TEXT NOT NULL,
+            ActorLogin TEXT NULL,
+            ActorName TEXT NULL,
+            ActorRole TEXT NULL,
+            WorkstationCode TEXT NULL,
+            Description TEXT NOT NULL,
+            DetailsJson TEXT NULL,
+            CreatedAt TEXT NOT NULL
+        );
+        """);
+
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE UNIQUE INDEX IF NOT EXISTS IX_cash_operation_logs_OperationId
+        ON cash_operation_logs (OperationId);
+        """);
+
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE INDEX IF NOT EXISTS IX_cash_operation_logs_CreatedAt
+        ON cash_operation_logs (CreatedAt);
+        """);
+
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE INDEX IF NOT EXISTS IX_cash_operation_logs_OperationType
+        ON cash_operation_logs (OperationType);
+        """);
+
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE INDEX IF NOT EXISTS IX_cash_operation_logs_ShiftId
+        ON cash_operation_logs (ShiftId);
+        """);
+
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE INDEX IF NOT EXISTS IX_cash_operation_logs_LocalReceiptId
+        ON cash_operation_logs (LocalReceiptId);
+        """);
+}
+
+static async Task<HashSet<string>> GetTableColumnsAsync(CashDeskLocalDbContext db, string tableName)
+{
+    var columns = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    var connection = db.Database.GetDbConnection();
+    using var command = connection.CreateCommand();
+    command.CommandText = $"PRAGMA table_info({tableName})";
+
+    using var reader = await command.ExecuteReaderAsync();
+    while (await reader.ReadAsync())
+    {
+        columns.Add(reader.GetString(1));
+    }
+
+    return columns;
+}
+
+static async Task AddColumnIfMissingAsync(
+    CashDeskLocalDbContext db,
+    HashSet<string> columns,
+    string columnName,
+    string sql)
+{
+    if (columns.Contains(columnName))
+    {
+        return;
+    }
+
+    await db.Database.ExecuteSqlRawAsync(sql);
+    columns.Add(columnName);
+}
+
+public partial class Program
+{
+}

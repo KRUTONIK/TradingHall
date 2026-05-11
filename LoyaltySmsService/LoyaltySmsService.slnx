@@ -1,0 +1,9 @@
+<Solution>
+  <Project Path="LoyaltySmsService.Api/LoyaltySmsService.Api.csproj" />
+  <Folder Name="/Solution Items/">
+    <Project Path="docker-compose.dcproj" />
+    <File Path=".dockerignore" />
+    <File Path="docker-compose.override.yml" />
+    <File Path="docker-compose.yml" />
+  </Folder>
+</Solution>

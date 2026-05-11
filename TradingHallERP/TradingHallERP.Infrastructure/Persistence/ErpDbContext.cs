@@ -1,0 +1,55 @@
+using TradingHallERP.Application.Abstractions;
+using TradingHallERP.Domain.Entities;
+using Microsoft.EntityFrameworkCore;
+
+namespace TradingHallERP.Infrastructure.Persistence;
+
+public sealed class ErpDbContext : DbContext, IErpDbContext
+{
+    public ErpDbContext(DbContextOptions<ErpDbContext> options) : base(options)
+    {
+    }
+
+    public DbSet<Cashier> Cashiers => Set<Cashier>();
+    public DbSet<Category> Categories => Set<Category>();
+    public DbSet<Product> Products => Set<Product>();
+    public DbSet<Receipt> Receipts => Set<Receipt>();
+    public DbSet<ReceiptItem> ReceiptItems => Set<ReceiptItem>();
+    public DbSet<Workstation> Workstations => Set<Workstation>();
+    public DbSet<ReceiptWorkflowState> ReceiptWorkflowStates => Set<ReceiptWorkflowState>();
+    public DbSet<InboxMessage> InboxMessages => Set<InboxMessage>();
+    public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
+
+    protected override void OnModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.Entity<Cashier>().ToTable("cashiers");
+        modelBuilder.Entity<Category>().ToTable("categories");
+        modelBuilder.Entity<Product>().ToTable("products");
+        modelBuilder.Entity<Receipt>().ToTable("receipts");
+        modelBuilder.Entity<ReceiptItem>().ToTable("receipt_items");
+        modelBuilder.Entity<Workstation>().ToTable("workstations");
+        modelBuilder.Entity<ReceiptWorkflowState>().ToTable("receipt_workflow_states");
+        modelBuilder.Entity<InboxMessage>().ToTable("inbox_messages");
+        modelBuilder.Entity<AuditLog>().ToTable("audit_logs");
+
+        modelBuilder.Entity<Cashier>().HasIndex(x => x.Login).IsUnique();
+        modelBuilder.Entity<Product>().HasIndex(x => x.Name);
+        modelBuilder.Entity<Workstation>().HasIndex(x => x.WorkstationCode).IsUnique();
+        modelBuilder.Entity<InboxMessage>().HasIndex(x => x.MessageId).IsUnique();
+        modelBuilder.Entity<ReceiptWorkflowState>().HasKey(x => x.ReceiptId);
+
+        modelBuilder.Entity<ReceiptItem>().HasKey(x => new { x.ReceiptId, x.ProductId });
+        modelBuilder.Entity<Receipt>()
+            .Property(x => x.InitialAmount).HasPrecision(10, 2);
+        modelBuilder.Entity<Receipt>()
+            .Property(x => x.FinalAmount).HasPrecision(10, 2);
+        modelBuilder.Entity<Receipt>()
+            .Property(x => x.RequestedBonuses).HasPrecision(10, 2);
+        modelBuilder.Entity<Product>()
+            .Property(x => x.Price).HasPrecision(10, 2);
+        modelBuilder.Entity<ReceiptItem>()
+            .Property(x => x.Price).HasPrecision(10, 2);
+        modelBuilder.Entity<ReceiptItem>()
+            .Property(x => x.Quantity).HasPrecision(10, 3);
+    }
+}

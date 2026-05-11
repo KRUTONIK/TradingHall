@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="LoyaltyDesktop.Core/LoyaltyDesktop.Core.csproj" />
+  <Project Path="LoyaltyDesktop.App/LoyaltyDesktop.App.csproj" />
+</Solution>

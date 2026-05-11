@@ -1,0 +1,13 @@
+<Solution>
+  <Project Path="LoyaltyServer.Domain/LoyaltyServer.Domain.csproj" />
+  <Project Path="LoyaltyServer.Application/LoyaltyServer.Application.csproj" />
+  <Project Path="LoyaltyServer.Infrastructure/LoyaltyServer.Infrastructure.csproj" />
+  <Project Path="LoyaltyServer.Api/LoyaltyServer.Api.csproj" />
+  <Folder Name="/Solution Items/">
+    <Project Path="docker-compose.dcproj" />
+    <File Path=".dockerignore" />
+    <File Path="docker-compose.override.yml" />
+    <File Path="docker-compose.yml" />
+    <File Path="Properties/launchSettings.json" />
+  </Folder>
+</Solution>

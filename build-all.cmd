@@ -1,0 +1,2 @@
+@echo off
+powershell -ExecutionPolicy Bypass -Command "dotnet build .\TradingHallERP\TradingHallERP.slnx; dotnet build .\LoyaltyServer\LoyaltyServer.slnx; dotnet build .\LoyaltyDesktop\LoyaltyDesktop.slnx; dotnet build .\LoyaltySmsService\LoyaltySmsService.slnx; dotnet build .\CashDeskServer\CashDeskServer.slnx; dotnet build .\CashDeskDesktop\CashDeskDesktop.slnx; dotnet build .\CashDeskEmailService\CashDeskEmailService.slnx; dotnet build .\TradingHallTests\TradingHallTests.slnx"

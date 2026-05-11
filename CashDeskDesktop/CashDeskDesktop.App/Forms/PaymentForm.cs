@@ -1,0 +1,309 @@
+using System.Diagnostics;
+using CashDeskDesktop.App.Api;
+using CashDeskDesktop.App.Models;
+
+namespace CashDeskDesktop.App.Forms;
+
+public sealed class PaymentForm : Form
+{
+    private readonly CashDeskApiClient _api;
+    private readonly NumericUpDown _amountBox = new();
+    private readonly ComboBox _paymentTypeBox = new();
+    private readonly DataGridView _paymentsGrid = new();
+    private readonly Label _lblTotalAmountValue = new();
+    private readonly Label _lblPaidAmountValue = new();
+    private readonly Label _lblRemainingAmountValue = new();
+    private readonly Button _addPaymentButton = new();
+    private readonly Button _confirmButton = new();
+
+    public PaymentForm(CashDeskApiClient api, LocalReceiptDto receipt)
+    {
+        _api = api;
+        UpdatedReceipt = receipt;
+
+        Text = "Оплата чека";
+        StartPosition = FormStartPosition.CenterParent;
+        FormBorderStyle = FormBorderStyle.FixedDialog;
+        MaximizeBox = false;
+        MinimizeBox = false;
+        Width = 620;
+        Height = 520;
+
+        BuildLayout();
+        RefreshPaymentView();
+        FormClosing += PaymentForm_FormClosing;
+    }
+
+    public LocalReceiptDto UpdatedReceipt { get; private set; }
+    public ConfirmReceiptResponse? ConfirmResponse { get; private set; }
+    public bool IsConfirmed { get; private set; }
+
+    private decimal PaidAmount => UpdatedReceipt.Payments.Count > 0
+        ? UpdatedReceipt.Payments.Sum(x => x.Amount)
+        : UpdatedReceipt.PaidAmount;
+
+    private decimal RemainingAmount => Math.Max(0m, UpdatedReceipt.FinalAmount - PaidAmount);
+
+    private void BuildLayout()
+    {
+        var layout = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 1,
+            RowCount = 4,
+            Padding = new Padding(14)
+        };
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 105));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 95));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
+
+        var totals = BuildSummaryPanel();
+
+        var paymentPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5 };
+        paymentPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 90));
+        paymentPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
+        paymentPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 115));
+        paymentPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
+        paymentPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+
+        _amountBox.DecimalPlaces = 2;
+        _amountBox.Maximum = 1_000_000;
+        _amountBox.Minimum = 0;
+        _amountBox.Dock = DockStyle.Fill;
+
+        _paymentTypeBox.DropDownStyle = ComboBoxStyle.DropDownList;
+        _paymentTypeBox.Items.AddRange(["Cash", "Card", "GiftCertificate"]);
+        _paymentTypeBox.SelectedIndex = 0;
+        _paymentTypeBox.Dock = DockStyle.Fill;
+
+        _addPaymentButton.Text = "Добавить оплату";
+        _addPaymentButton.Dock = DockStyle.Fill;
+        _addPaymentButton.Height = 34;
+        _addPaymentButton.Click += async (_, _) => await TryAsync(AddPaymentAsync);
+
+        paymentPanel.Controls.Add(new Label { Text = "Сумма", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 0);
+        paymentPanel.Controls.Add(_amountBox, 1, 0);
+        paymentPanel.Controls.Add(new Label { Text = "Способ", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 2, 0);
+        paymentPanel.Controls.Add(_paymentTypeBox, 3, 0);
+        paymentPanel.Controls.Add(_addPaymentButton, 4, 0);
+
+        _paymentsGrid.Dock = DockStyle.Fill;
+        _paymentsGrid.ReadOnly = true;
+        _paymentsGrid.AutoGenerateColumns = false;
+        _paymentsGrid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        _paymentsGrid.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            HeaderText = "Способ",
+            DataPropertyName = nameof(PaymentGridRow.PaymentType),
+            Width = 170
+        });
+        _paymentsGrid.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            HeaderText = "Сумма",
+            DataPropertyName = nameof(PaymentGridRow.Amount),
+            Width = 120
+        });
+        _paymentsGrid.Columns.Add(new DataGridViewTextBoxColumn
+        {
+            HeaderText = "Время",
+            DataPropertyName = nameof(PaymentGridRow.PaidAt),
+            AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill
+        });
+
+        var bottom = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.RightToLeft,
+            WrapContents = false
+        };
+
+        var cancelButton = new Button { Text = "Назад", Width = 120, Height = 36 };
+        cancelButton.Click += (_, _) => Close();
+
+        _confirmButton.Text = "Подтвердить чек";
+        _confirmButton.Width = 170;
+        _confirmButton.Height = 36;
+        _confirmButton.Click += async (_, _) => await TryAsync(ConfirmPaidAsync);
+
+        bottom.Controls.Add(cancelButton);
+        bottom.Controls.Add(_confirmButton);
+
+        layout.Controls.Add(totals, 0, 0);
+        layout.Controls.Add(paymentPanel, 0, 1);
+        layout.Controls.Add(_paymentsGrid, 0, 2);
+        layout.Controls.Add(bottom, 0, 3);
+
+        Controls.Add(layout);
+    }
+
+    private TableLayoutPanel BuildSummaryPanel()
+    {
+        var panel = new TableLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            ColumnCount = 2,
+            RowCount = 3,
+            Padding = new Padding(4)
+        };
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 160));
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 30));
+        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+
+        _lblTotalAmountValue.Font = new Font(Font.FontFamily, 11, FontStyle.Bold);
+        _lblPaidAmountValue.Font = new Font(Font.FontFamily, 11, FontStyle.Bold);
+        _lblRemainingAmountValue.Font = new Font(Font.FontFamily, 14, FontStyle.Bold);
+
+        AddSummaryRow(panel, 0, "Сумма чека:", _lblTotalAmountValue);
+        AddSummaryRow(panel, 1, "Уже оплачено:", _lblPaidAmountValue);
+        AddSummaryRow(panel, 2, "Осталось:", _lblRemainingAmountValue);
+
+        return panel;
+    }
+
+    private static void AddSummaryRow(TableLayoutPanel panel, int row, string caption, Label valueLabel)
+    {
+        panel.Controls.Add(new Label
+        {
+            Text = caption,
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft
+        }, 0, row);
+
+        valueLabel.Dock = DockStyle.Fill;
+        valueLabel.TextAlign = ContentAlignment.MiddleLeft;
+        panel.Controls.Add(valueLabel, 1, row);
+    }
+
+    private async Task AddPaymentAsync()
+    {
+        if (_amountBox.Value <= 0)
+        {
+            MessageBox.Show("Сумма оплаты должна быть больше нуля", "Оплата", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        if (_amountBox.Value > RemainingAmount)
+        {
+            MessageBox.Show("Сумма оплаты больше остатка", "Оплата", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        var paymentType = _paymentTypeBox.SelectedItem?.ToString() ?? "Cash";
+        var response = await _api.Payment.PayAsync(UpdatedReceipt.LocalReceiptId, paymentType, _amountBox.Value);
+        UpdatedReceipt = response.Receipt;
+        RefreshPaymentView();
+        MessageBox.Show(response.Message, "Оплата", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    private async Task ConfirmPaidAsync()
+    {
+        if (!string.Equals(UpdatedReceipt.Status, "Paid", StringComparison.OrdinalIgnoreCase))
+        {
+            MessageBox.Show("Сначала оплатите чек полностью", "Оплата", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        var response = await _api.Receipt.ConfirmPaidAsync(UpdatedReceipt.LocalReceiptId);
+        ConfirmResponse = response;
+        UpdatedReceipt = response.Receipt;
+        IsConfirmed = true;
+        RefreshPaymentView();
+
+        if (string.Equals(UpdatedReceipt.Status, "SyncPending", StringComparison.OrdinalIgnoreCase))
+        {
+            MessageBox.Show(
+                "ERP сейчас недоступна, чек сохранён локально и будет отправлен позже",
+                "Подтверждение",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Information);
+        }
+        else if (!string.IsNullOrWhiteSpace(response.Message))
+        {
+            MessageBox.Show(response.Message, "Подтверждение", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+
+        DialogResult = DialogResult.OK;
+        Close();
+    }
+
+    private void RefreshPaymentView()
+    {
+        UpdatePaymentSummary();
+
+        _paymentsGrid.DataSource = UpdatedReceipt.Payments
+            .Select(x => new PaymentGridRow(
+                TranslatePaymentType(x.PaymentType),
+                x.Amount.ToString("N2"),
+                x.PaidAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")))
+            .ToList();
+    }
+
+    private void UpdatePaymentSummary()
+    {
+        var total = UpdatedReceipt.FinalAmount;
+        var paid = PaidAmount;
+        var remaining = Math.Max(0m, total - paid);
+
+        _lblTotalAmountValue.Text = total.ToString("N2");
+        _lblPaidAmountValue.Text = paid.ToString("N2");
+        _lblRemainingAmountValue.Text = remaining.ToString("N2");
+        _lblRemainingAmountValue.ForeColor = remaining > 0 ? Color.DarkRed : Color.DarkGreen;
+
+        _amountBox.Value = remaining > 0 ? Math.Min(remaining, _amountBox.Maximum) : 0m;
+        _addPaymentButton.Enabled = remaining > 0;
+        _confirmButton.Enabled = paid >= total && total > 0;
+    }
+
+    private void PaymentForm_FormClosing(object? sender, FormClosingEventArgs e)
+    {
+        if (string.Equals(UpdatedReceipt.Status, "Paid", StringComparison.OrdinalIgnoreCase) && !IsConfirmed)
+        {
+            MessageBox.Show(
+                "Чек уже оплачен. Сначала подтвердите чек.",
+                "Оплата",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            e.Cancel = true;
+        }
+    }
+
+    private async Task TryAsync(Func<Task> action)
+    {
+        try
+        {
+            UseWaitCursor = true;
+            await action();
+        }
+        catch (ApiException ex)
+        {
+            MessageBox.Show(ex.Message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+            Console.WriteLine(ex);
+            MessageBox.Show("Не удалось выполнить оплату. Подробности выведены в Debug.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        finally
+        {
+            UseWaitCursor = false;
+        }
+    }
+
+    private static string TranslatePaymentType(string? paymentType)
+    {
+        return paymentType switch
+        {
+            "Cash" => "Наличные",
+            "Card" => "Карта",
+            "GiftCertificate" => "Сертификат",
+            "Mixed" => "Смешанная оплата",
+            _ => paymentType ?? "-"
+        };
+    }
+
+    private sealed record PaymentGridRow(string PaymentType, string Amount, string PaidAt);
+}

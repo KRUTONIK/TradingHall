@@ -1,0 +1,13 @@
+<Solution>
+  <Project Path="TradingHallERP.Domain/TradingHallERP.Domain.csproj" />
+  <Project Path="TradingHallERP.Application/TradingHallERP.Application.csproj" />
+  <Project Path="TradingHallERP.Infrastructure/TradingHallERP.Infrastructure.csproj" />
+  <Project Path="TradingHallERP.Api/TradingHallERP.Api.csproj" />
+  <Folder Name="/Solution Items/">
+    <Project Path="docker-compose.dcproj" />
+    <File Path=".dockerignore" />
+    <File Path="docker-compose.override.yml" />
+    <File Path="docker-compose.yml" />
+    <File Path="Properties/launchSettings.json" />
+  </Folder>
+</Solution>

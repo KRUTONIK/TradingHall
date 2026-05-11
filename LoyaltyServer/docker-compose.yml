@@ -1,0 +1,108 @@
+services:
+  loyalty-api:
+    image: loyaltyserverapi
+    build:
+      context: .
+      dockerfile: LoyaltyServer.Api/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__LoyaltyDb: Host=loyalty-postgres;Port=5432;Database=loyaltydb;Username=postgres;Password=postgres
+      RabbitMq__Host: rabbitmq
+      RabbitMq__Username: guest
+      RabbitMq__Password: guest
+      Jwt__Issuer: trading-hall
+      Jwt__Audience: trading-hall-clients
+      Jwt__SigningKey: SuperSecretSigningKey_ForTradingHall_2026
+      Erp__BaseUrl: http://erp-api:8080
+      Erp__InternalSharedKey: internal-shared-key
+      Sms__BaseUrl: http://loyalty-sms-api:8080
+      WORKSTATION_CODE: WS-TEST-01
+    ports:
+      - "8082:8080"
+    depends_on:
+      loyalty-postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      erp-api:
+        condition: service_started
+      loyalty-sms-api:
+        condition: service_started
+
+  loyalty-postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: loyaltydb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5434:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d loyaltydb"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - loyalty_pg_data:/var/lib/postgresql/data
+
+  rabbitmq:
+    image: rabbitmq:3-management
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  erp-api:
+    image: tradinghallerpapi
+    build:
+      context: ../TradingHallERP
+      dockerfile: TradingHallERP.Api/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+      ConnectionStrings__ErpDb: Host=erp-postgres;Port=5432;Database=erpdb;Username=postgres;Password=postgres
+      RabbitMq__Host: rabbitmq
+      RabbitMq__Username: guest
+      RabbitMq__Password: guest
+      Jwt__Issuer: trading-hall
+      Jwt__Audience: trading-hall-clients
+      Jwt__SigningKey: SuperSecretSigningKey_ForTradingHall_2026
+      InternalApi__SharedKey: internal-shared-key
+    depends_on:
+      rabbitmq:
+        condition: service_healthy
+      erp-postgres:
+        condition: service_healthy
+
+  erp-postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: erpdb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    ports:
+      - "5433:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d erpdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  loyalty-sms-api:
+    image: loyaltysmsserviceapi
+    build:
+      context: ../LoyaltySmsService
+      dockerfile: LoyaltySmsService.Api/Dockerfile
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development
+      ASPNETCORE_URLS: http://+:8080
+    ports:
+      - "8084:8080"
+
+volumes:
+  loyalty_pg_data:

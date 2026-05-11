@@ -1,0 +1,4 @@
+services:
+  erp-api:
+    environment:
+      ASPNETCORE_ENVIRONMENT: Development

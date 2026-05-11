@@ -1,0 +1,10 @@
+**/bin
+**/obj
+**/.vs
+**/TestResults
+.git
+.gitignore
+cashdesk-data
+*.db
+*.db-shm
+*.db-wal
