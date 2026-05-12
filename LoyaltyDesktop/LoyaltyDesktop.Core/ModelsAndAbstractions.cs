@@ -30,7 +30,7 @@ public sealed class DesktopClientOptions
 
     public string GetCalculationRoutingKey()
         => string.IsNullOrWhiteSpace(CalculationRoutingKey)
-            ? $"cashdesk.{WorkstationCode}"
+            ? "cashdesk.calculations"
             : CalculationRoutingKey;
 }
 

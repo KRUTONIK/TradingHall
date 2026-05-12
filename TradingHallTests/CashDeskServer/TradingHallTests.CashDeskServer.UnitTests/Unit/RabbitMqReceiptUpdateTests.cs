@@ -394,12 +394,7 @@ public sealed class RabbitMqReceiptUpdateTests
         {
             BaseAddress = new Uri("http://localhost:8081")
         });
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["WORKSTATION_CODE"] = TestDataFactory.WorkstationCode
-            })
-            .Build();
+        var config = new ConfigurationBuilder().Build();
 
         return new CashController(erp, session, storage, new WorkstationCodeProvider(config));
     }

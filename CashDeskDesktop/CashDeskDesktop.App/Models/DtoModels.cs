@@ -19,6 +19,12 @@ public sealed class LoginResponse
         || string.Equals(Role, "Admin", StringComparison.OrdinalIgnoreCase);
 }
 
+public sealed class EnsureWorkstationRequest
+{
+    public string WorkstationCode { get; set; } = string.Empty;
+    public string MachineName { get; set; } = Environment.MachineName;
+}
+
 public sealed class EnsureWorkstationResponse
 {
     public string WorkstationCode { get; set; } = string.Empty;

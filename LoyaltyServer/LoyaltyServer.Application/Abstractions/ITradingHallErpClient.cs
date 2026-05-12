@@ -5,7 +5,7 @@ namespace LoyaltyServer.Application.Abstractions;
 public interface ITradingHallErpClient
 {
     Task<CashierMirrorDto> CashierLoginAsync(string login, string password, CancellationToken cancellationToken);
-    Task AttachWorkstationAsync(string workstationCode, string machineName, CancellationToken cancellationToken);
+    Task<EnsureWorkstationResponse> AttachWorkstationAsync(string workstationCode, string machineName, CancellationToken cancellationToken);
     Task<bool> PingAsync(CancellationToken cancellationToken);
 
     Task<IReadOnlyCollection<ProductReferenceDto>> GetProductsAsync(string accessToken, CancellationToken cancellationToken)

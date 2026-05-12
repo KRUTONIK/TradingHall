@@ -49,6 +49,22 @@ public sealed class CashDeskApiClient : IDisposable
             : new AuthenticationHeaderValue("Bearer", token);
     }
 
+    public void SetWorkstationCode(string? workstationCode, string? machineName = null)
+    {
+        _httpClient.DefaultRequestHeaders.Remove("X-Workstation-Code");
+        _httpClient.DefaultRequestHeaders.Remove("X-Machine-Name");
+
+        if (!string.IsNullOrWhiteSpace(workstationCode))
+        {
+            _httpClient.DefaultRequestHeaders.Add("X-Workstation-Code", workstationCode.Trim());
+        }
+
+        if (!string.IsNullOrWhiteSpace(machineName))
+        {
+            _httpClient.DefaultRequestHeaders.Add("X-Machine-Name", machineName.Trim());
+        }
+    }
+
     internal Task<T> GetAsync<T>(string url, CancellationToken cancellationToken = default)
     {
         return SendAsync<T>(url, () => _httpClient.GetAsync(url, cancellationToken), cancellationToken);

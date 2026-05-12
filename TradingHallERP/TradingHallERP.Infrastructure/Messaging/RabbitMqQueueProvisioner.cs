@@ -26,8 +26,8 @@ public sealed class RabbitMqQueueProvisioner : IQueueProvisioner
         using var channel = connection.CreateModel();
 
         channel.ExchangeDeclare("erp.loyalty.commands", ExchangeType.Direct, durable: true);
-        channel.QueueDeclare($"loyalty.commands.{workstationCode}", durable: true, exclusive: false, autoDelete: false);
-        channel.QueueBind($"loyalty.commands.{workstationCode}", "erp.loyalty.commands", $"loyalty.{workstationCode}");
+        channel.QueueDeclare("loyalty.commands", durable: true, exclusive: false, autoDelete: false);
+        channel.QueueBind("loyalty.commands", "erp.loyalty.commands", "loyalty.commands");
 
         channel.ExchangeDeclare("erp.desktop.receipts", ExchangeType.Direct, durable: true);
         channel.QueueDeclare($"desktop.receipts.{workstationCode}", durable: true, exclusive: false, autoDelete: false);
@@ -35,7 +35,7 @@ public sealed class RabbitMqQueueProvisioner : IQueueProvisioner
 
         channel.ExchangeDeclare("desktop.cashdesk.calculations", ExchangeType.Direct, durable: true);
         channel.QueueDeclare("erp.desktop.calculations", durable: true, exclusive: false, autoDelete: false);
-        channel.QueueBind("erp.desktop.calculations", "desktop.cashdesk.calculations", $"cashdesk.{workstationCode}");
+        channel.QueueBind("erp.desktop.calculations", "desktop.cashdesk.calculations", "cashdesk.calculations");
 
         return Task.CompletedTask;
     }
@@ -52,6 +52,10 @@ public sealed class RabbitMqQueueProvisioner : IQueueProvisioner
 
         using var connection = factory.CreateConnection();
         using var channel = connection.CreateModel();
+
+        channel.ExchangeDeclare("erp.loyalty.commands", ExchangeType.Direct, durable: true);
+        channel.QueueDeclare("loyalty.commands", durable: true, exclusive: false, autoDelete: false);
+        channel.QueueBind("loyalty.commands", "erp.loyalty.commands", "loyalty.commands");
 
         channel.ExchangeDeclare("loyalty.erp.events", ExchangeType.Direct, durable: true);
         channel.QueueDeclare("erp.loyalty.events", durable: true, exclusive: false, autoDelete: false);

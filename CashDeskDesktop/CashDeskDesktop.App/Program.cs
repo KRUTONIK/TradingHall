@@ -13,6 +13,7 @@ internal static class Program
 
         var config = ClientConfig.Load();
         using var apiClient = new CashDeskApiClient(config.CashDeskApi.BaseUrl);
+        apiClient.SetWorkstationCode(config.Workstation.WorkstationCode, Environment.MachineName);
         using var loginForm = new LoginForm(apiClient);
 
         if (loginForm.ShowDialog() != DialogResult.OK || loginForm.LoginResponse is null)

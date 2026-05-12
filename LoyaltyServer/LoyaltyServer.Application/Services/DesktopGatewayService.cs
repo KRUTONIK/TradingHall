@@ -23,7 +23,8 @@ public sealed class DesktopGatewayService
     public Task<EnsureWorkstationResponse> EnsureWorkstationAsync(EnsureWorkstationRequest request, string accessToken, CancellationToken cancellationToken)
     {
         request.EnsureValid();
-        return _erpGateway.EnsureWorkstationAsync(request, EnsureToken(accessToken), cancellationToken);
+        _ = EnsureToken(accessToken);
+        return _erpGateway.AttachWorkstationAsync(request.WorkstationCode, request.MachineName, cancellationToken);
     }
 
     public Task<CalculateReceiptResult> CalculateAsync(DesktopCalculateReceiptRequest request, string accessToken, CancellationToken cancellationToken)

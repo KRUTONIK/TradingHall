@@ -43,7 +43,8 @@ public sealed class FakeTradingHallERP : LoyaltyTradingHallERP
     public LoyaltyServer.Application.Models.WorkflowResult RollbackResponse { get; set; } = new(100, "RolledBack", "Чек отменён.");
     public LoyaltyServer.Application.Models.ReceiptStatusDto? ReceiptResponse { get; set; } = new(100, "Calculated", "POS-1", 100m, 90m, 0m, null, null, null);
 
-    public Task AttachWorkstationAsync(string workstationCode, string machineName, CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task<LoyaltyServer.Application.Models.EnsureWorkstationResponse> AttachWorkstationAsync(string workstationCode, string machineName, CancellationToken cancellationToken)
+        => Task.FromResult(new LoyaltyServer.Application.Models.EnsureWorkstationResponse(workstationCode, $"desktop.receipts.{workstationCode}", true));
 
     public Task<CashierMirrorDto> CashierLoginAsync(string login, string password, CancellationToken cancellationToken)
         => Task.FromResult(new CashierMirrorDto(1, "Cashier One", login == "manager" ? "Manager" : "Cashier"));

@@ -1,4 +1,3 @@
-using LoyaltyServer.Infrastructure.Workstation;
 using LoyaltyServer.Domain.Entities;
 using System.Text;
 using System.Text.Json;
@@ -17,24 +16,21 @@ public sealed class LoyaltyCommandConsumer : BackgroundService
 {
     private readonly IServiceScopeFactory _serviceScopeFactory;
     private readonly RabbitMqSettings _settings;
-    private readonly WorkstationCodeProvider _workstationCodeProvider;
     private readonly ILogger<LoyaltyCommandConsumer> _logger;
 
     public LoyaltyCommandConsumer(
         IServiceScopeFactory serviceScopeFactory,
         RabbitMqSettings settings,
-        WorkstationCodeProvider workstationCodeProvider,
         ILogger<LoyaltyCommandConsumer> logger)
     {
         _serviceScopeFactory = serviceScopeFactory;
         _settings = settings;
-        _workstationCodeProvider = workstationCodeProvider;
         _logger = logger;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var queueName = $"loyalty.commands.{_workstationCodeProvider.GetWorkstationCode()}";
+        const string queueName = "loyalty.commands";
 
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -53,7 +49,7 @@ public sealed class LoyaltyCommandConsumer : BackgroundService
 
                 channel.ExchangeDeclare("erp.loyalty.commands", ExchangeType.Direct, durable: true);
                 channel.QueueDeclare(queueName, durable: true, exclusive: false, autoDelete: false);
-                channel.QueueBind(queueName, "erp.loyalty.commands", $"loyalty.{_workstationCodeProvider.GetWorkstationCode()}");
+                channel.QueueBind(queueName, "erp.loyalty.commands", "loyalty.commands");
 
                 var consumer = new AsyncEventingBasicConsumer(channel);
                 consumer.Received += async (_, args) =>

@@ -22,6 +22,7 @@ builder.Services.Configure<ApiBehaviorOptions>(options =>
         new BadRequestObjectResult(new { error = "Некорректный запрос" });
 });
 
+builder.Services.AddHttpContextAccessor();
 builder.Services.AddSingleton<WorkstationCodeProvider>();
 builder.Services.AddSingleton<CashDeskSessionState>();
 builder.Services.AddSingleton<IFiscalPrinterService, FiscalPrinterStubService>();

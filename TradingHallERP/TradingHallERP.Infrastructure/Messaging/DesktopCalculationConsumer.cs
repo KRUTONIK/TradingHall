@@ -60,11 +60,7 @@ public sealed class DesktopCalculationConsumer : BackgroundService
                 channel.ExchangeDeclare(CalculationExchange, ExchangeType.Direct, durable: true);
                 channel.QueueDeclare(CalculationQueue, durable: true, exclusive: false, autoDelete: false);
 
-                var workstationCodes = await GetWorkstationCodesAsync(stoppingToken);
-                foreach (var workstationCode in workstationCodes)
-                {
-                    channel.QueueBind(CalculationQueue, CalculationExchange, $"cashdesk.{workstationCode}");
-                }
+                channel.QueueBind(CalculationQueue, CalculationExchange, "cashdesk.calculations");
 
                 var consumer = new AsyncEventingBasicConsumer(channel);
                 consumer.Received += async (_, args) =>
@@ -250,7 +246,7 @@ public sealed class DesktopCalculationConsumer : BackgroundService
         _logger.LogInformation(
             "Публикуем обновление для CashDesk: exchange={Exchange}, routingKey={RoutingKey}, messageType={MessageType}, clientReceiptId={ClientReceiptId}, calculatedErpReceiptId={CalculatedErpReceiptId}, correlationId={CorrelationId}, status={Status}, workflowStateAfter={WorkflowStateAfter}, receiptStatusAfter={ReceiptStatusAfter}, finalAmount={FinalAmount}",
             CashDeskReceiptExchange,
-            $"receipt.updated.{notification.WorkstationCode}",
+            "receipt.updated",
             "CashDeskReceiptUpdatedEvent",
             notification.ClientReceiptId,
             notification.ErpReceiptId,
@@ -262,7 +258,7 @@ public sealed class DesktopCalculationConsumer : BackgroundService
 
         await _messagePublisher.PublishAsync(
             CashDeskReceiptExchange,
-            $"receipt.updated.{notification.WorkstationCode}",
+            "receipt.updated",
             "CashDeskReceiptUpdatedEvent",
             effectiveCorrelationId,
             notification.WorkstationCode,

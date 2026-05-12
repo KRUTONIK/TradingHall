@@ -42,7 +42,8 @@ public sealed class FakeLoyaltySmsService : LoyaltyLoyaltySmsService
 
 public sealed class FakeTradingHallERP : LoyaltyTradingHallERP
 {
-    public Task AttachWorkstationAsync(string workstationCode, string machineName, CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task<LoyaltyServer.Application.Models.EnsureWorkstationResponse> AttachWorkstationAsync(string workstationCode, string machineName, CancellationToken cancellationToken)
+        => Task.FromResult(new LoyaltyServer.Application.Models.EnsureWorkstationResponse(workstationCode, $"desktop.receipts.{workstationCode}", true));
 
     public Task<LoyaltyCashierMirrorDto> CashierLoginAsync(string login, string password, CancellationToken cancellationToken)
         => Task.FromResult(new LoyaltyCashierMirrorDto(login == "manager" ? 2 : 1, login, login == "manager" ? "Manager" : "Cashier"));

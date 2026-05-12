@@ -1,6 +1,7 @@
 using System.Net;
 using CashDeskServer.Api.Clients;
 using CashDeskServer.Api.Controllers;
+using CashDeskServer.Api.Models.Workstation;
 using CashDeskServer.Api.State;
 using CashDeskServer.Api.Workstation;
 using Microsoft.AspNetCore.Mvc;
@@ -20,7 +21,7 @@ public sealed class WorkstationControllerTests
             new WorkstationCodeProvider(new ConfigurationBuilder().Build()),
             new CashDeskSessionState());
 
-        var result = await controller.Ensure(CancellationToken.None);
+        var result = await controller.Ensure(null, CancellationToken.None);
 
         Assert.IsType<UnauthorizedObjectResult>(result);
     }
@@ -28,15 +29,13 @@ public sealed class WorkstationControllerTests
     [Fact]
     public async Task Ensure_should_cache_workstation_code_when_successful()
     {
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["WORKSTATION_CODE"] = "WS-CACHED" })
-            .Build();
+        var config = new ConfigurationBuilder().Build();
         var session = new CashDeskSessionState();
         session.SetCashier("token-1", "cashier", "Тестовый кассир");
-        var erp = CreateErpClient("{\"workstationCode\":\"WS-CACHED\",\"queueName\":\"cashdesk.WS-CACHED\",\"isReady\":true}");
+        var erp = CreateErpClient("{\"workstationCode\":\"WS-CACHED\",\"queueName\":\"desktop.receipts.WS-CACHED\",\"isReady\":true}");
         var controller = new WorkstationController(erp, new WorkstationCodeProvider(config), session);
 
-        var result = await controller.Ensure(CancellationToken.None);
+        var result = await controller.Ensure(new EnsureWorkstationRequest("WS-CACHED", "PC-1"), CancellationToken.None);
 
         Assert.IsType<OkObjectResult>(result);
         Assert.Equal("WS-CACHED", session.WorkstationCode);
@@ -45,9 +44,7 @@ public sealed class WorkstationControllerTests
     [Fact]
     public void Current_should_return_generated_and_cached_state()
     {
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?> { ["WORKSTATION_CODE"] = "WS-CURRENT" })
-            .Build();
+        var config = new ConfigurationBuilder().Build();
         var session = new CashDeskSessionState();
         session.SetWorkstation("WS-CURRENT");
         var erp = CreateErpClient("{}");

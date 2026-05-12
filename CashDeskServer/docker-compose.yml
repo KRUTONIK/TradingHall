@@ -9,6 +9,5 @@ services:
       ASPNETCORE_URLS: http://+:8080
       Erp__BaseUrl: http://host.docker.internal:8081
       RabbitMq__Enabled: "false"
-      WORKSTATION_CODE: WS-TEST-01
     ports:
       - "8083:8080"

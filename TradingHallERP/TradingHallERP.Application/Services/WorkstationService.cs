@@ -57,7 +57,7 @@ public sealed class WorkstationService
 
         return new EnsureWorkstationResponse(
             workstation.WorkstationCode,
-            $"loyalty.commands.{workstation.WorkstationCode}",
+            $"desktop.receipts.{workstation.WorkstationCode}",
             workstation.State == "Ready");
     }
 }

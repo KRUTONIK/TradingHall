@@ -1,7 +1,6 @@
 using System.Text;
 using System.Text.Json;
 using CashDeskServer.Api.Models.Messaging;
-using CashDeskServer.Api.Workstation;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
@@ -14,18 +13,15 @@ public sealed class RabbitMqReceiptUpdateConsumer : BackgroundService
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly RabbitMqOptions _options;
-    private readonly WorkstationCodeProvider _workstationCodeProvider;
     private readonly ILogger<RabbitMqReceiptUpdateConsumer> _logger;
 
     public RabbitMqReceiptUpdateConsumer(
         IServiceScopeFactory scopeFactory,
         IOptions<RabbitMqOptions> options,
-        WorkstationCodeProvider workstationCodeProvider,
         ILogger<RabbitMqReceiptUpdateConsumer> logger)
     {
         _scopeFactory = scopeFactory;
         _options = options.Value;
-        _workstationCodeProvider = workstationCodeProvider;
         _logger = logger;
     }
 
@@ -35,9 +31,8 @@ public sealed class RabbitMqReceiptUpdateConsumer : BackgroundService
         {
             try
             {
-                var workstationCode = _workstationCodeProvider.GetWorkstationCode();
                 var queueName = string.IsNullOrWhiteSpace(_options.ReceiptUpdatesQueue)
-                    ? $"cashdesk.receipt-updates.{workstationCode}"
+                    ? "cashdesk.receipt-updates"
                     : _options.ReceiptUpdatesQueue;
 
                 var factory = new ConnectionFactory
@@ -54,7 +49,6 @@ public sealed class RabbitMqReceiptUpdateConsumer : BackgroundService
                 channel.ExchangeDeclare(_options.ReceiptUpdatesExchange, ExchangeType.Direct, durable: true);
                 channel.QueueDeclare(queueName, durable: true, exclusive: false, autoDelete: false);
                 channel.QueueBind(queueName, _options.ReceiptUpdatesExchange, _options.ReceiptUpdatesRoutingKey);
-                channel.QueueBind(queueName, _options.ReceiptUpdatesExchange, $"receipt.updated.{workstationCode}");
 
                 var consumer = new AsyncEventingBasicConsumer(channel);
                 consumer.Received += async (_, args) =>

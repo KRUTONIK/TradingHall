@@ -55,12 +55,13 @@ public sealed class CashController : ControllerBase
             return Unauthorized(new { error = "Сначала нужно войти под кассиром" });
         }
 
-        if (!_sessionState.IsWorkstationBound)
+        var workstationCode = GetWorkstationCode();
+        if (string.IsNullOrWhiteSpace(workstationCode))
         {
             return BadRequest(new { error = "Сначала нужно проверить рабочее место" });
         }
 
-        var shift = await _storage.GetCurrentShiftAsync(_sessionState.WorkstationCode!, cancellationToken);
+        var shift = await _storage.GetCurrentShiftAsync(workstationCode, cancellationToken);
         if (shift is null)
         {
             return BadRequest(new { error = "Сначала нужно открыть смену" });
@@ -71,7 +72,7 @@ public sealed class CashController : ControllerBase
             shift.ShiftId,
             _sessionState.CashierLogin,
             _sessionState.CashierName,
-            _sessionState.WorkstationCode!,
+            workstationCode,
             cancellationToken);
 
         await _operationLogger.LogAsync(
@@ -339,7 +340,7 @@ public sealed class CashController : ControllerBase
         var payload = new ErpSubmitReceiptRequest(
             "POS",
             erpInitialAmount,
-            _sessionState.WorkstationCode!,
+            GetWorkstationCode(),
             correlationId,
             erpItems,
             receipt.LocalReceiptId,
@@ -491,7 +492,7 @@ public sealed class CashController : ControllerBase
             erpInitialAmount,
             null,
             0m,
-            _sessionState.WorkstationCode!,
+            GetWorkstationCode(),
             erpItems,
             correlationId);
 
@@ -516,7 +517,7 @@ public sealed class CashController : ControllerBase
                 readinessError.ShiftId!,
                 _sessionState.CashierLogin,
                 _sessionState.CashierName,
-                _sessionState.WorkstationCode!,
+                GetWorkstationCode(),
                 cancellationToken);
 
             await _operationLogger.LogAsync(
@@ -673,7 +674,7 @@ public sealed class CashController : ControllerBase
         {
             var payload = new ErpRollbackReceiptRequest(
                 receipt.ErpReceiptId,
-                _sessionState.WorkstationCode!,
+                GetWorkstationCode(),
                 "Отмена чека со стороны кассы",
                 receipt.CorrelationId);
 
@@ -770,7 +771,7 @@ public sealed class CashController : ControllerBase
 
         var payload = new ErpRollbackReceiptRequest(
             receipt.ErpReceiptId,
-            _sessionState.WorkstationCode!,
+            GetWorkstationCode(),
             reason,
             receipt.CorrelationId);
 
@@ -878,7 +879,7 @@ public sealed class CashController : ControllerBase
 
         var payload = new ErpReceiptWorkflowRequest(
             receipt.ErpReceiptId,
-            _sessionState.WorkstationCode!,
+            GetWorkstationCode(),
             receipt.CorrelationId,
             receipt.LocalReceiptId,
             receipt.PaymentType,
@@ -896,7 +897,7 @@ public sealed class CashController : ControllerBase
                 receipt.LocalReceiptId,
                 receipt.ErpReceiptId,
                 receipt.CorrelationId,
-                _sessionState.WorkstationCode,
+                GetWorkstationCode(),
                 receipt.PaymentType,
                 receipt.PaidAmount,
                 receipt.FinalAmount);
@@ -960,12 +961,13 @@ public sealed class CashController : ControllerBase
             return (Unauthorized(new { error = "Сначала войдите под кассиром" }), null);
         }
 
-        if (!_sessionState.IsWorkstationBound)
+        var workstationCode = GetWorkstationCode();
+        if (string.IsNullOrWhiteSpace(workstationCode))
         {
             return (BadRequest(new { error = "Рабочее место кассы ещё не привязано" }), null);
         }
 
-        var shift = await _storage.GetCurrentShiftAsync(_sessionState.WorkstationCode!, cancellationToken);
+        var shift = await _storage.GetCurrentShiftAsync(workstationCode, cancellationToken);
         if (shift is null)
         {
             return (BadRequest(new { error = "Сначала откройте смену" }), null);
@@ -1085,7 +1087,7 @@ public sealed class CashController : ControllerBase
 
     private string GetWorkstationCode()
     {
-        return _sessionState.WorkstationCode ?? _workstationCodeProvider.GetWorkstationCode();
+        return _sessionState.WorkstationCode ?? string.Empty;
     }
 
     private static string? NormalizePaymentType(string paymentType)

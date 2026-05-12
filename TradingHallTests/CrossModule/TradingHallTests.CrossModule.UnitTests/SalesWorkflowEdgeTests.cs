@@ -108,7 +108,7 @@ public sealed class SalesWorkflowEdgeTests
         var message = Assert.Single(publisher.Messages);
         Assert.Equal("erp.loyalty.commands", message.Exchange);
         Assert.Equal("ConfirmReceiptCommand", message.MessageType);
-        Assert.Equal("loyalty.WS-01", message.RoutingKey);
+        Assert.Equal("loyalty.commands", message.RoutingKey);
         Assert.Equal("cashdesk-corr", message.CorrelationId);
         using var document = JsonDocument.Parse(message.PayloadJson);
         Assert.Equal(9, document.RootElement.GetProperty("ReceiptId").GetInt32());
@@ -128,7 +128,7 @@ public sealed class SalesWorkflowEdgeTests
         var result = await service.RollbackAsync(new RollbackReceiptRequest(10, "WS-01", "cancel"), CancellationToken.None);
 
         Assert.Equal("RolledBack", result.Status);
-        Assert.Contains(publisher.Messages, x => x.MessageType == "RollbackReceiptCommand" && x.RoutingKey == "loyalty.WS-01");
+        Assert.Contains(publisher.Messages, x => x.MessageType == "RollbackReceiptCommand" && x.RoutingKey == "loyalty.commands");
         Assert.Equal("RollbackRequested", db.ReceiptWorkflowStates.Single().State);
     }
 
