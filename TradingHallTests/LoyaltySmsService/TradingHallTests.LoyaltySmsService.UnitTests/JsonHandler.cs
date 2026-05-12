@@ -11,11 +11,18 @@ public sealed class JsonHandler : HttpMessageHandler
         _json = json;
     }
 
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    public string? LastRequestBody { get; private set; }
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
-        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+        if (request.Content is not null)
+        {
+            LastRequestBody = await request.Content.ReadAsStringAsync(cancellationToken);
+        }
+
+        return new HttpResponseMessage(HttpStatusCode.OK)
         {
             Content = new StringContent(_json)
-        });
+        };
     }
 }

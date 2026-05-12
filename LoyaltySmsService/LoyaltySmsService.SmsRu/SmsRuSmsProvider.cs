@@ -5,6 +5,8 @@ namespace LoyaltySmsService.SmsRu;
 
 public sealed class SmsRuSmsProvider : ISmsProvider
 {
+    private const string DefaultSettingsFileName = "smsru.appsettings.json";
+
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     private readonly HttpClient _httpClient;
@@ -12,6 +14,11 @@ public sealed class SmsRuSmsProvider : ISmsProvider
     private readonly bool _testMode;
     private readonly string _baseUrl;
     private readonly string? _sender;
+
+    public SmsRuSmsProvider(HttpClient httpClient, SmsRuSettings settings)
+        : this(httpClient, settings.ApiId, settings.TestMode, settings.BaseUrl, settings.Sender)
+    {
+    }
 
     public SmsRuSmsProvider(
         HttpClient httpClient,
@@ -28,6 +35,28 @@ public sealed class SmsRuSmsProvider : ISmsProvider
     }
 
     public string Name => "SmsRu";
+
+    public static SmsRuSmsProvider FromSettingsFile(HttpClient httpClient)
+    {
+        return FromSettingsFile(httpClient, DefaultSettingsFileName);
+    }
+
+    public static SmsRuSmsProvider FromSettingsFile(HttpClient httpClient, string fileName)
+    {
+        var path = Path.IsPathRooted(fileName)
+            ? fileName
+            : Path.Combine(AppContext.BaseDirectory, fileName);
+
+        if (!File.Exists(path))
+        {
+            return new SmsRuSmsProvider(httpClient, new SmsRuSettings());
+        }
+
+        var json = File.ReadAllText(path);
+        var settings = JsonSerializer.Deserialize<SmsRuSettings>(json, JsonOptions) ?? new SmsRuSettings();
+
+        return new SmsRuSmsProvider(httpClient, settings);
+    }
 
     public async Task<SmsProviderResult> SendAsync(
         SmsProviderMessage message,

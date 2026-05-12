@@ -30,8 +30,8 @@ public sealed class LoyaltySmsApiIntegrationTests
         Assert.Equal(HttpStatusCode.OK, code.StatusCode);
         Assert.Equal(HttpStatusCode.OK, text.StatusCode);
         Assert.NotNull(history);
-        Assert.Contains(history!, x => x.Code == "123456" && x.Provider == "Ntfy" && x.Status == "sent");
-        Assert.Contains(history!, x => x.Type == "offer" && x.Provider == "Ntfy" && x.Status == "sent");
+        Assert.Contains(history!, x => x.Code == "123456" && x.Provider == "ConsoleDebug" && x.Status == "sent");
+        Assert.Contains(history!, x => x.Type == "offer" && x.Provider == "ConsoleDebug" && x.Status == "sent");
 
         var clear = await client.DeleteAsync("/api/messages/history");
         var empty = await client.GetFromJsonAsync<SmsHistoryItem[]>("/api/messages/history");

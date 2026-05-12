@@ -1,7 +1,7 @@
 <Solution>
   <Project Path="LoyaltySmsService.Api/LoyaltySmsService.Api.csproj" />
   <Project Path="LoyaltySmsService.Abstractions/LoyaltySmsService.Abstractions.csproj" />
-  <Project Path="LoyaltySmsService.Ntfy/LoyaltySmsService.Ntfy.csproj" />
+  <Project Path="LoyaltySmsService.ConsoleDebug/LoyaltySmsService.ConsoleDebug.csproj" />
   <Project Path="LoyaltySmsService.SmsRu/LoyaltySmsService.SmsRu.csproj" />
   <Folder Name="/Solution Items/">
     <Project Path="docker-compose.dcproj" />

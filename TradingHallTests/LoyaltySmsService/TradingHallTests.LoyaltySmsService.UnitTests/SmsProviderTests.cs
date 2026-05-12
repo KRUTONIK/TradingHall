@@ -1,5 +1,5 @@
 using LoyaltySmsService.Abstractions;
-using LoyaltySmsService.Ntfy;
+using LoyaltySmsService.ConsoleDebug;
 using LoyaltySmsService.SmsRu;
 using Xunit;
 
@@ -8,15 +8,20 @@ namespace TradingHallTests.LoyaltySmsServiceTests.UnitTests;
 public sealed class SmsProviderTests
 {
     [Fact]
-    public async Task Ntfy_dry_run_should_return_success_without_http_call()
+    public async Task ConsoleDebug_should_write_message_to_output()
     {
-        var provider = new NtfySmsProvider(new HttpClient(new FailingHandler()), "demo", dryRun: true);
+        var writer = new StringWriter();
+        var provider = new ConsoleDebugSmsProvider(writer);
 
         var result = await provider.SendAsync(new SmsProviderMessage("+7999", "code", "1234"), CancellationToken.None);
+        var output = writer.ToString();
 
         Assert.True(result.Success);
-        Assert.Equal("Ntfy", result.Provider);
-        Assert.StartsWith("ntfy-dry-run-", result.ProviderMessageId);
+        Assert.Equal("ConsoleDebug", result.Provider);
+        Assert.StartsWith("console-debug-", result.ProviderMessageId);
+        Assert.Contains("Phone: +7999", output);
+        Assert.Contains("Type: code", output);
+        Assert.Contains("Text: 1234", output);
     }
 
     [Fact]
@@ -57,5 +62,50 @@ public sealed class SmsProviderTests
         Assert.True(result.Success);
         Assert.Equal("SmsRu", result.Provider);
         Assert.Equal("000000-10000000", result.ProviderMessageId);
+    }
+
+    [Fact]
+    public async Task SmsRu_should_load_own_settings_file()
+    {
+        const string responseJson = """
+        {
+          "status": "OK",
+          "status_code": 100,
+          "sms": {
+            "79990001122": {
+              "status": "OK",
+              "status_code": 100,
+              "sms_id": "000000-10000000"
+            }
+          }
+        }
+        """;
+
+        var fileName = Path.Combine(Path.GetTempPath(), $"smsru-{Guid.NewGuid():N}.appsettings.json");
+        await File.WriteAllTextAsync(fileName, """
+        {
+          "ApiId": "test-api-id",
+          "TestMode": true,
+          "BaseUrl": "https://sms.ru",
+          "Sender": "TradingHall"
+        }
+        """);
+
+        try
+        {
+            var handler = new JsonHandler(responseJson);
+            var provider = SmsRuSmsProvider.FromSettingsFile(new HttpClient(handler), fileName);
+
+            var result = await provider.SendAsync(new SmsProviderMessage("+79990001122", "code", "1234"), CancellationToken.None);
+
+            Assert.True(result.Success);
+            Assert.Contains("api_id=test-api-id", handler.LastRequestBody);
+            Assert.Contains("test=1", handler.LastRequestBody);
+            Assert.Contains("from=TradingHall", handler.LastRequestBody);
+        }
+        finally
+        {
+            File.Delete(fileName);
+        }
     }
 }

@@ -6,35 +6,68 @@ SMS-сервис для модуля лояльности. Сервис прин
 
 - `LoyaltySmsService.Api` — REST API, контроллеры, модели запросов/ответов, простая история отправок и ручная DI-регистрация активного провайдера.
 - `LoyaltySmsService.Abstractions` — общий минимальный контракт `ISmsProvider`, чтобы проекты реализаций не зависели от API.
-- `LoyaltySmsService.SmsRu` — отдельный проект реализации отправки через SMS.ru.
-- `LoyaltySmsService.Ntfy` — отдельный проект бесплатной реализации через ntfy. Это не SMS по мобильной сети, а push/web-уведомление для разработки и демонстрации.
+- `LoyaltySmsService.SmsRu` — отдельный проект реализации отправки через SMS.ru. Его настройки лежат внутри этого проекта.
+- `LoyaltySmsService.ConsoleDebug` — отдельный проект debug-реализации, которая выводит SMS в консоль и не делает внешних HTTP-запросов.
 
-## Переключение реализации
+## Выбор реализации
 
-Выбор активной реализации выполняется вручную в `LoyaltySmsService.Api/Program.cs`.
+Активный провайдер выбирается вручную в `LoyaltySmsService.Api/Program.cs`, а не через `appsettings.json` API-проекта.
 
-По умолчанию включен ntfy в dry-run режиме:
+По умолчанию подключен debug-провайдер:
+
+```csharp
+builder.Services.AddSingleton<ISmsProvider, ConsoleDebugSmsProvider>();
+```
+
+Для SMS.ru замените эту строку на:
 
 ```csharp
 builder.Services.AddSingleton<ISmsProvider>(_ =>
-    new NtfySmsProvider(
-        new HttpClient(),
-        topic: "tradinghall-loyalty-dev",
-        dryRun: true));
+    SmsRuSmsProvider.FromSettingsFile(new HttpClient()));
 ```
 
-Чтобы переключиться на SMS.ru, замените регистрацию выше на регистрацию SMS.ru:
+## ConsoleDebug
 
-```csharp
-builder.Services.AddSingleton<ISmsProvider>(_ =>
-    new SmsRuSmsProvider(
-        new HttpClient(),
-        apiId: Environment.GetEnvironmentVariable("SMSRU_API_ID") ?? string.Empty,
-        testMode: true,
-        sender: Environment.GetEnvironmentVariable("SMSRU_SENDER")));
+`ConsoleDebugSmsProvider` выводит сообщение в консоль:
+
+- id debug-отправки;
+- телефон;
+- тип сообщения;
+- текст сообщения.
+
+Этот провайдер удобен для локальной разработки и тестов, потому что не отправляет реальные SMS.
+
+## SMS.ru
+
+Настройки SMS.ru находятся в проекте реализации:
+
+```text
+LoyaltySmsService.SmsRu/smsru.appsettings.json
 ```
 
-Для реальной отправки через SMS.ru задайте `SMSRU_API_ID` и поставьте `testMode: false`.
+Пример:
+
+```json
+{
+  "ApiId": "ваш_api_id",
+  "TestMode": true,
+  "BaseUrl": "https://sms.ru",
+  "Sender": null
+}
+```
+
+Поля:
+
+- `ApiId` — ваш ключ SMS.ru;
+- `TestMode` — если `true`, в SMS.ru уходит параметр `test=1`, реальная SMS не отправляется;
+- `BaseUrl` — адрес SMS.ru, обычно `https://sms.ru`;
+- `Sender` — имя отправителя, если оно согласовано в SMS.ru; иначе можно оставить `null`.
+
+Для реальной отправки поставьте:
+
+```json
+"TestMode": false
+```
 
 ## Запуск
 

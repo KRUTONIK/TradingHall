@@ -1,7 +1,7 @@
 using LoyaltySmsService.Abstractions;
 using LoyaltySmsService.Api.Services;
 using LoyaltySmsService.Api.Storage;
-using LoyaltySmsService.Ntfy;
+using LoyaltySmsService.ConsoleDebug;
 using LoyaltySmsService.SmsRu;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.OpenApi.Models;
@@ -27,19 +27,11 @@ builder.Services.Configure<ApiBehaviorOptions>(options =>
         new BadRequestObjectResult(new { error = "Некорректный запрос" });
 });
 
-// Сейчас включен бесплатный ntfy-канал в dry-run режиме
-builder.Services.AddSingleton<ISmsProvider>(_ =>
-    new NtfySmsProvider(
-        new HttpClient(),
-        topic: "tradinghall-loyalty-dev",
-        dryRun: true));
+builder.Services.AddSingleton<ISmsProvider, ConsoleDebugSmsProvider>();
 
+// Для реальной отправки через SMS.ru замените строку выше на эту регистрацию:
 // builder.Services.AddSingleton<ISmsProvider>(_ =>
-//     new SmsRuSmsProvider(
-//         new HttpClient(),
-//         apiId: Environment.GetEnvironmentVariable("SMSRU_API_ID") ?? string.Empty,
-//         testMode: true,
-//         sender: Environment.GetEnvironmentVariable("SMSRU_SENDER")));
+//     SmsRuSmsProvider.FromSettingsFile(new HttpClient()));
 
 builder.Services.AddSingleton<InMemorySmsMessageStore>();
 builder.Services.AddSingleton<LoyaltySmsMessageService>();

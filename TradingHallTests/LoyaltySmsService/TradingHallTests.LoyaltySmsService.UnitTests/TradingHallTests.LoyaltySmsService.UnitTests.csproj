@@ -2,7 +2,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\LoyaltySmsService\LoyaltySmsService.Api\LoyaltySmsService.Api.csproj" />
     <ProjectReference Include="..\..\..\LoyaltySmsService\LoyaltySmsService.Abstractions\LoyaltySmsService.Abstractions.csproj" />
-    <ProjectReference Include="..\..\..\LoyaltySmsService\LoyaltySmsService.Ntfy\LoyaltySmsService.Ntfy.csproj" />
+    <ProjectReference Include="..\..\..\LoyaltySmsService\LoyaltySmsService.ConsoleDebug\LoyaltySmsService.ConsoleDebug.csproj" />
     <ProjectReference Include="..\..\..\LoyaltySmsService\LoyaltySmsService.SmsRu\LoyaltySmsService.SmsRu.csproj" />
   </ItemGroup>
   <PropertyGroup>
