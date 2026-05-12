@@ -1,0 +1,6 @@
+{
+  "ApiId": "",
+  "TestMode": true,
+  "BaseUrl": "https://sms.ru",
+  "Sender": null
+}

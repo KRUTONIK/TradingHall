@@ -1,4 +1,8 @@
-using System.Collections.Concurrent;
+using LoyaltySmsService.Abstractions;
+using LoyaltySmsService.Api.Services;
+using LoyaltySmsService.Api.Storage;
+using LoyaltySmsService.InMemoryDebug;
+using LoyaltySmsService.SmsRu;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.OpenApi.Models;
 using Serilog;
@@ -16,10 +20,39 @@ builder.Services.AddSwaggerGen(options =>
 {
     options.SwaggerDoc("v1", new OpenApiInfo { Title = "SMS Gateway API", Version = "v1" });
 });
-builder.Services.AddControllers();
-builder.Services.AddSingleton<SmsMessageStore>();
+builder.Services.AddControllers()
+    .AddApplicationPart(typeof(InMemoryDebugSmsController).Assembly);
+builder.Services.Configure<ApiBehaviorOptions>(options =>
+{
+    options.InvalidModelStateResponseFactory = _ =>
+        new BadRequestObjectResult(new { error = "Некорректный запрос" });
+});
+
+builder.Services.AddSingleton<InMemoryDebugSmsStore>();
+builder.Services.AddSingleton<ISmsProvider, InMemoryDebugSmsProvider>();
+
+// Для реальной отправки через SMS.ru замените две строки выше на эту регистрацию:
+// builder.Services.AddSingleton<ISmsProvider>(_ =>
+//     SmsRuSmsProvider.FromSettingsFile(new HttpClient()));
+
+builder.Services.AddSingleton<InMemorySmsMessageStore>();
+builder.Services.AddSingleton<LoyaltySmsMessageService>();
 
 var app = builder.Build();
+
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next();
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogError(ex, "SMS service request failed");
+        context.Response.StatusCode = StatusCodes.Status500InternalServerError;
+        await context.Response.WriteAsJsonAsync(new { error = "Произошла ошибка при отправке сообщения" });
+    }
+});
 
 app.UseSwagger();
 app.UseSwaggerUI();
@@ -30,71 +63,6 @@ app.MapControllers();
 
 app.Run();
 
-public sealed class SmsMessageStore
+public partial class Program
 {
-    private readonly ConcurrentQueue<SmsMessage> _messages = new();
-
-    public void Add(SmsMessage message) => _messages.Enqueue(message);
-
-    public IReadOnlyCollection<SmsMessage> GetAll() => _messages.ToArray();
-
-    public void Clear()
-    {
-        while (_messages.TryDequeue(out _))
-        {
-        }
-    }
 }
-
-public sealed record SmsMessage(DateTime CreatedAt, string Phone, string Type, string Text, string? Code);
-
-[ApiController]
-[Route("api/messages")]
-public sealed class MessagesController : ControllerBase
-{
-    private readonly SmsMessageStore _store;
-    private readonly ILogger<MessagesController> _logger;
-
-    public MessagesController(SmsMessageStore store, ILogger<MessagesController> logger)
-    {
-        _store = store;
-        _logger = logger;
-    }
-
-    [HttpPost("send-code")]
-    public IActionResult SendCode([FromBody] SendCodeRequest request)
-    {
-        var message = $"SMS CODE -> {request.Phone}: [{request.Purpose}] код {request.Code}";
-        _logger.LogInformation(message);
-        Console.WriteLine(message);
-
-        _store.Add(new SmsMessage(DateTime.UtcNow, request.Phone, "code", message, request.Code));
-        return Ok(new { status = "sent", phone = request.Phone, type = "code" });
-    }
-
-    [HttpPost("send-text")]
-    public IActionResult SendText([FromBody] SendTextRequest request)
-    {
-        var message = $"SMS TEXT -> {request.Phone}: {request.Text}";
-        _logger.LogInformation(message);
-        Console.WriteLine(message);
-
-        _store.Add(new SmsMessage(DateTime.UtcNow, request.Phone, request.Type, request.Text, null));
-        return Ok(new { status = "sent", phone = request.Phone, type = request.Type });
-    }
-
-    [HttpGet("history")]
-    public IActionResult History() => Ok(_store.GetAll());
-
-    [HttpDelete("history")]
-    public IActionResult Clear()
-    {
-        _store.Clear();
-        return Ok(new { status = "cleared" });
-    }
-}
-
-public sealed record SendCodeRequest(string Phone, string Purpose, string Code);
-public sealed record SendTextRequest(string Phone, string Type, string Text);
-
-public partial class Program;
