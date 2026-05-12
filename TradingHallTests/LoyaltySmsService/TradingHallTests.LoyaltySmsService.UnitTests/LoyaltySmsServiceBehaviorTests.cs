@@ -1,6 +1,7 @@
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging;
-using Moq;
+using LoyaltySmsService.Abstractions;
+using LoyaltySmsService.Api.Models;
+using LoyaltySmsService.Api.Services;
+using LoyaltySmsService.Api.Storage;
 using Xunit;
 
 namespace TradingHallTests.LoyaltySmsServiceTests.UnitTests;
@@ -8,42 +9,54 @@ namespace TradingHallTests.LoyaltySmsServiceTests.UnitTests;
 public sealed class LoyaltySmsServiceBehaviorTests
 {
     [Fact]
-    public void SmsMessageStore_should_preserve_insertion_order()
+    public async Task SendCode_should_call_provider_and_store_successful_result()
     {
-        var store = new SmsMessageStore();
-        store.Add(new SmsMessage(DateTime.UtcNow, "+7999", "code", "first", "111111"));
-        store.Add(new SmsMessage(DateTime.UtcNow, "+7888", "offer", "second", null));
+        var provider = new RecordingSmsProvider(SmsProviderResult.Sent("fake", "external-1"));
+        var store = new InMemorySmsMessageStore();
+        var service = new LoyaltySmsMessageService(provider, store);
 
-        var items = store.GetAll().ToList();
+        var response = await service.SendCodeAsync(
+            new SendCodeRequest { Phone = " +7999 ", Purpose = "login", Code = "123456" },
+            CancellationToken.None);
 
-        Assert.Equal(2, items.Count);
-        Assert.Equal("first", items[0].Text);
-        Assert.Equal("second", items[1].Text);
+        var message = Assert.Single(await store.GetAllAsync(CancellationToken.None));
+        Assert.Equal("sent", response.Status);
+        Assert.Equal("+7999", response.Phone);
+        Assert.Equal("code", response.Type);
+        Assert.Equal("external-1", response.ProviderMessageId);
+        Assert.Equal("123456", message.Code);
+        Assert.Equal("[login] код 123456", provider.LastMessage?.Text);
     }
 
     [Fact]
-    public void SendCode_should_return_phone_and_type_in_payload()
+    public async Task SendText_should_store_failed_provider_result()
     {
-        var controller = new MessagesController(new SmsMessageStore(), new Mock<ILogger<MessagesController>>().Object);
+        var provider = new RecordingSmsProvider(SmsProviderResult.Failed("fake", "provider error"));
+        var store = new InMemorySmsMessageStore();
+        var service = new LoyaltySmsMessageService(provider, store);
 
-        var result = controller.SendCode(new SendCodeRequest("+7999", "login", "123456"));
+        var response = await service.SendTextAsync(
+            new SendTextRequest { Phone = "+7999", Type = "offer", Text = "Новое предложение" },
+            CancellationToken.None);
 
-        var ok = Assert.IsType<OkObjectResult>(result);
-        var json = System.Text.Json.JsonSerializer.Serialize(ok.Value);
-        Assert.Contains("\\u002B7999", json);
-        Assert.Contains("code", json);
+        var message = Assert.Single(await store.GetAllAsync(CancellationToken.None));
+        Assert.Equal("failed", response.Status);
+        Assert.Equal("provider error", response.ErrorMessage);
+        Assert.Equal("failed", message.Status);
+        Assert.Equal("offer", message.Type);
     }
 
     [Fact]
-    public void Clear_should_remove_all_messages_after_multiple_writes()
+    public async Task Clear_should_remove_all_messages_after_multiple_writes()
     {
-        var store = new SmsMessageStore();
-        var controller = new MessagesController(store, new Mock<ILogger<MessagesController>>().Object);
-        controller.SendText(new SendTextRequest("+7999", "offer", "one"));
-        controller.SendText(new SendTextRequest("+7999", "offer", "two"));
+        var provider = new RecordingSmsProvider(SmsProviderResult.Sent("fake", "external-1"));
+        var store = new InMemorySmsMessageStore();
+        var service = new LoyaltySmsMessageService(provider, store);
+        await service.SendTextAsync(new SendTextRequest { Phone = "+7999", Type = "offer", Text = "one" }, CancellationToken.None);
+        await service.SendTextAsync(new SendTextRequest { Phone = "+7999", Type = "offer", Text = "two" }, CancellationToken.None);
 
-        controller.Clear();
+        await service.ClearHistoryAsync(CancellationToken.None);
 
-        Assert.Empty(store.GetAll());
+        Assert.Empty(await store.GetAllAsync(CancellationToken.None));
     }
 }

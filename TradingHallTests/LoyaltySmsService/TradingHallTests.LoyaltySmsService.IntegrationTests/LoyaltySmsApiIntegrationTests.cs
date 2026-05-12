@@ -30,8 +30,8 @@ public sealed class LoyaltySmsApiIntegrationTests
         Assert.Equal(HttpStatusCode.OK, code.StatusCode);
         Assert.Equal(HttpStatusCode.OK, text.StatusCode);
         Assert.NotNull(history);
-        Assert.Contains(history!, x => x.Code == "123456");
-        Assert.Contains(history!, x => x.Type == "offer");
+        Assert.Contains(history!, x => x.Code == "123456" && x.Provider == "Ntfy" && x.Status == "sent");
+        Assert.Contains(history!, x => x.Type == "offer" && x.Provider == "Ntfy" && x.Status == "sent");
 
         var clear = await client.DeleteAsync("/api/messages/history");
         var empty = await client.GetFromJsonAsync<SmsHistoryItem[]>("/api/messages/history");
@@ -40,5 +40,14 @@ public sealed class LoyaltySmsApiIntegrationTests
         Assert.Empty(empty!);
     }
 
-    private sealed record SmsHistoryItem(DateTime CreatedAt, string Phone, string Type, string Text, string? Code);
+    [Fact]
+    public async Task SendCode_ShouldValidateRequest()
+    {
+        await using var factory = new WebApplicationFactory<Program>();
+        using var client = factory.CreateClient();
+
+        var response = await client.PostAsJsonAsync("/api/messages/send-code", new { phone = "", purpose = "login", code = "123456" });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
 }
