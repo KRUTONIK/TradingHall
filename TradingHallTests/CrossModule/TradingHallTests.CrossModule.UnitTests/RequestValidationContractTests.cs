@@ -13,7 +13,6 @@ public sealed class RequestValidationContractTests
         var requestTypes = typeof(CustomerRegisterRequest).Assembly.GetTypes()
             .Where(type => type.Namespace == "LoyaltyServer.Application.Models")
             .Where(type => type.Name.EndsWith("Request", StringComparison.Ordinal) || type.Name.EndsWith("Command", StringComparison.Ordinal))
-            .Where(type => type.Name is not nameof(RecoverCardRequest))
             .ToList();
 
         Assert.NotEmpty(requestTypes);

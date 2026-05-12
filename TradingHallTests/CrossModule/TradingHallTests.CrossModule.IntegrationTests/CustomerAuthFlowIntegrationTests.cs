@@ -27,7 +27,7 @@ public sealed class CustomerAuthFlowIntegrationTests
     {
         await using var db = TestContexts.CreateLoyaltyDb(Guid.NewGuid().ToString());
         var sms = new FakeLoyaltySmsService();
-        var customerService = new CustomerService(db, sms, new InMemoryCustomerBalanceLock());
+        var customerService = new CustomerService(db, sms, new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
         var authService = CreateAuthService(db, sms);
 
         var registered = await customerService.RegisterAsync(new CustomerRegisterRequest("+79991112233", "Мария"), CancellationToken.None);
@@ -55,7 +55,7 @@ public sealed class CustomerAuthFlowIntegrationTests
     {
         await using var db = TestContexts.CreateLoyaltyDb(Guid.NewGuid().ToString());
         var sms = new FakeLoyaltySmsService();
-        var customerService = new CustomerService(db, sms, new InMemoryCustomerBalanceLock());
+        var customerService = new CustomerService(db, sms, new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
         var authService = CreateAuthService(db, sms);
 
         await customerService.RegisterAsync(new CustomerRegisterRequest("+79991112234", "Мария"), CancellationToken.None);
@@ -70,7 +70,7 @@ public sealed class CustomerAuthFlowIntegrationTests
     {
         await using var db = TestContexts.CreateLoyaltyDb(Guid.NewGuid().ToString());
         var sms = new FakeLoyaltySmsService();
-        var customerService = new CustomerService(db, sms, new InMemoryCustomerBalanceLock());
+        var customerService = new CustomerService(db, sms, new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
 
         await customerService.RegisterAsync(new CustomerRegisterRequest("+79991112235", "Мария"), CancellationToken.None);
         await customerService.RegisterAsync(new CustomerRegisterRequest("+79991112236", "Иван"), CancellationToken.None);

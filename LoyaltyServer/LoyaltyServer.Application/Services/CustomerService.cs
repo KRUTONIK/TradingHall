@@ -242,12 +242,16 @@ public sealed class CustomerService
     public async Task<CustomerDto> AdjustBalanceAsync(AdjustBalanceRequest request, string performedBy, string performedRole, CancellationToken cancellationToken)
     {
         request.EnsureValid();
-        var customer = await _dbContext.Customers.FirstOrDefaultAsync(x => x.Phone == request.Phone && !x.IsDeleted, cancellationToken)
+        var customerId = await _dbContext.Customers
+            .Where(x => x.Phone == request.Phone && !x.IsDeleted)
+            .Select(x => (int?)x.Id)
+            .FirstOrDefaultAsync(cancellationToken)
             ?? throw new NotFoundException("customer_not_found", "Клиент не найден.");
 
-        using var balanceLock = await _balanceLock.AcquireAsync(customer.Id, cancellationToken);
         await using var transaction = await _dbContext.BeginTransactionAsync(cancellationToken);
+        using var balanceLock = await _balanceLock.AcquireAsync(customerId, cancellationToken);
 
+        var customer = await _dbContext.Customers.FirstAsync(x => x.Id == customerId && !x.IsDeleted, cancellationToken);
         var balanceBefore = customer.BonusBalance;
         var balanceAfter = Math.Round(balanceBefore + request.Delta, 2, MidpointRounding.AwayFromZero);
         if (balanceAfter < 0)

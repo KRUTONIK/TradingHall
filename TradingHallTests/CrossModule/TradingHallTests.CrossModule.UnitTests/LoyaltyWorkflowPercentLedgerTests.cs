@@ -174,7 +174,7 @@ public sealed class LoyaltyWorkflowPercentLedgerTests
         await db.SaveChangesAsync();
 
         var publisher = new FakeLoyaltyPublisher();
-        var service = new LoyaltyWorkflowService(db, publisher, new FakeLoyaltySmsService(), new InMemoryCustomerBalanceLock());
+        var service = new LoyaltyWorkflowService(db, publisher, new FakeLoyaltySmsService(), new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
 
         await service.HandleConfirmAsync("corr-confirm", new ConfirmReceiptCommand(77, "WS-01"), CancellationToken.None);
 
@@ -219,7 +219,7 @@ public sealed class LoyaltyWorkflowPercentLedgerTests
         db.PurchaseProcessingStates.Add(new PurchaseProcessingState { PurchaseId = 88, Status = "Calculated", CorrelationId = "corr", WorkstationCode = "WS-01", UpdatedAt = DateTime.UtcNow });
         await db.SaveChangesAsync();
 
-        var service = new LoyaltyWorkflowService(db, new FakeLoyaltyPublisher(), new FakeLoyaltySmsService(), new InMemoryCustomerBalanceLock());
+        var service = new LoyaltyWorkflowService(db, new FakeLoyaltyPublisher(), new FakeLoyaltySmsService(), new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
         await service.HandleConfirmAsync("corr-confirm", new ConfirmReceiptCommand(88, "WS-01"), CancellationToken.None);
         Assert.Equal(88, db.Purchases.Single().CouponId);
 
@@ -245,7 +245,7 @@ public sealed class LoyaltyWorkflowPercentLedgerTests
         await db.SaveChangesAsync();
 
         var publisher = new FakeLoyaltyPublisher();
-        var service = new LoyaltyWorkflowService(db, publisher, new FakeLoyaltySmsService(), new InMemoryCustomerBalanceLock());
+        var service = new LoyaltyWorkflowService(db, publisher, new FakeLoyaltySmsService(), new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
         await service.HandleConfirmAsync("corr-confirm", new ConfirmReceiptCommand(99, "WS-01"), CancellationToken.None);
 
         var failure = JsonSerializer.Deserialize<LoyaltyFailedEvent>(publisher.Messages.Single().PayloadJson)!;
@@ -270,7 +270,7 @@ public sealed class LoyaltyWorkflowPercentLedgerTests
         IReadOnlyCollection<SaleItemDto> items)
     {
         var publisher = new FakeLoyaltyPublisher();
-        var service = new LoyaltyWorkflowService(db, publisher, new FakeLoyaltySmsService(), new InMemoryCustomerBalanceLock());
+        var service = new LoyaltyWorkflowService(db, publisher, new FakeLoyaltySmsService(), new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
         await service.HandleCalculateAsync("corr", new CalculateLoyaltyCommand(
             123,
             1,

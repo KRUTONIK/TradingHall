@@ -61,7 +61,7 @@ public sealed class CustomerReadFlowIntegrationTests
         await db.SaveChangesAsync();
 
         var sms = new FakeLoyaltySmsService();
-        var customerService = new CustomerService(db, sms, new InMemoryCustomerBalanceLock());
+        var customerService = new CustomerService(db, sms, new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
         var offerService = new OfferService(db, sms);
         var terminalService = new TerminalService(db);
 

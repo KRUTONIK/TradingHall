@@ -1,7 +1,5 @@
 namespace LoyaltyServer.Application.Models;
 
-public sealed record ReceiptItemStatusDto(int ProductId, decimal Quantity, decimal Price);
-
 public sealed record ReceiptStatusDto(
     int Id,
     string Status,

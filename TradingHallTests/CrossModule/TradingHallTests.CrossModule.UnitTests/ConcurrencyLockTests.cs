@@ -6,9 +6,10 @@ namespace TradingHallTests.CrossModule.UnitTests;
 public sealed class ConcurrencyLockTests
 {
     [Fact]
-    public async Task Customer_balance_lock_should_serialize_same_customer_operations()
+    public async Task Customer_balance_lock_should_serialize_same_customer_operations_for_inmemory_test_provider()
     {
-        var customerLock = new InMemoryCustomerBalanceLock();
+        await using var db = UnitTestContexts.CreateLoyaltyDb();
+        var customerLock = new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry());
         using var first = await customerLock.AcquireAsync(1, CancellationToken.None);
         var secondAcquired = false;
         var secondTask = Task.Run(async () =>
@@ -26,9 +27,10 @@ public sealed class ConcurrencyLockTests
     }
 
     [Fact]
-    public async Task Customer_balance_lock_should_allow_different_customers_in_parallel()
+    public async Task Customer_balance_lock_should_allow_different_customers_in_parallel_for_inmemory_test_provider()
     {
-        var customerLock = new InMemoryCustomerBalanceLock();
+        await using var db = UnitTestContexts.CreateLoyaltyDb();
+        var customerLock = new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry());
         using var first = await customerLock.AcquireAsync(1, CancellationToken.None);
 
         using var second = await customerLock.AcquireAsync(2, CancellationToken.None).WaitAsync(TimeSpan.FromSeconds(1));
@@ -37,9 +39,10 @@ public sealed class ConcurrencyLockTests
     }
 
     [Fact]
-    public async Task Customer_balance_lock_should_respect_cancellation_while_waiting()
+    public async Task Customer_balance_lock_should_respect_cancellation_while_waiting_for_inmemory_test_provider()
     {
-        var customerLock = new InMemoryCustomerBalanceLock();
+        await using var db = UnitTestContexts.CreateLoyaltyDb();
+        var customerLock = new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry());
         using var first = await customerLock.AcquireAsync(1, CancellationToken.None);
         using var cts = new CancellationTokenSource(TimeSpan.FromMilliseconds(50));
 

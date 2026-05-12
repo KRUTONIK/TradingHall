@@ -20,7 +20,8 @@ public static class DependencyInjection
             options.UseNpgsql(configuration.GetConnectionString("LoyaltyDb")));
 
         services.AddScoped<ILoyaltyDbContext>(sp => sp.GetRequiredService<LoyaltyDbContext>());
-        services.AddSingleton<ICustomerBalanceLock, InMemoryCustomerBalanceLock>();
+        services.AddSingleton<InProcessCustomerBalanceLockRegistry>();
+        services.AddScoped<ICustomerBalanceLock, PostgresCustomerBalanceLock>();
         services.AddScoped<AuthService>();
         services.AddScoped<CustomerService>();
         services.AddScoped<OfferService>();
@@ -50,8 +51,10 @@ public static class DependencyInjection
             Password = configuration["RabbitMq:Password"] ?? "guest"
         });
 
-        services.AddSingleton<IMessagePublisher, RabbitMqPublisher>();
+        services.AddSingleton<RabbitMqPublisher>();
+        services.AddScoped<IMessagePublisher, OutboxMessagePublisher>();
         services.AddHostedService<LoyaltyCommandConsumer>();
+        services.AddHostedService<OutboxMessageDispatcher>();
 
         return services;
     }

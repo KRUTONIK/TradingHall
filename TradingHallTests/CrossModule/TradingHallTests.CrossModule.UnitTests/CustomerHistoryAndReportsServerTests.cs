@@ -17,7 +17,7 @@ public sealed class CustomerHistoryAndReportsServerTests
         db.Customers.Add(new Customer { Id = 1, Phone = "+79990001122", Name = "Иван", BonusBalance = 10m, CreatedAt = DateTime.UtcNow });
         await db.SaveChangesAsync();
 
-        var service = new CustomerService(db, new FakeLoyaltySmsService(), new InMemoryCustomerBalanceLock());
+        var service = new CustomerService(db, new FakeLoyaltySmsService(), new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
         var result = await service.AdjustBalanceAsync(new AdjustBalanceRequest("+79990001122", 15.50m, "Компенсация"), "manager", "Manager", CancellationToken.None);
 
         Assert.Equal(25.50m, result.BonusBalance);
@@ -37,7 +37,7 @@ public sealed class CustomerHistoryAndReportsServerTests
         db.Customers.Add(new Customer { Id = 1, Phone = "+79990001122", Name = "Иван", BonusBalance = 10m, CreatedAt = DateTime.UtcNow });
         await db.SaveChangesAsync();
 
-        var service = new CustomerService(db, new FakeLoyaltySmsService(), new InMemoryCustomerBalanceLock());
+        var service = new CustomerService(db, new FakeLoyaltySmsService(), new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
         await Assert.ThrowsAsync<ValidationExceptionEx>(() => service.AdjustBalanceAsync(new AdjustBalanceRequest("+79990001122", -10.01m, "Ошибка"), "manager", "Manager", CancellationToken.None));
 
         Assert.Equal(10m, db.Customers.Single().BonusBalance);
@@ -56,7 +56,7 @@ public sealed class CustomerHistoryAndReportsServerTests
             new BonusOperation { Id = Guid.NewGuid(), CustomerId = 1, OperationType = "Accrual", Amount = 20m, BalanceBefore = 10m, BalanceAfter = 30m, Source = "Purchase", Description = "Вторая", CreatedAt = now.AddMinutes(-1) });
         await db.SaveChangesAsync();
 
-        var service = new CustomerService(db, new FakeLoyaltySmsService(), new InMemoryCustomerBalanceLock());
+        var service = new CustomerService(db, new FakeLoyaltySmsService(), new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
         var history = await service.GetHistoryAsync("+79990001122", CancellationToken.None);
 
         Assert.Equal(2, history.Count);
@@ -73,7 +73,7 @@ public sealed class CustomerHistoryAndReportsServerTests
         db.PurchaseProcessingStates.Add(new PurchaseProcessingState { PurchaseId = 10, Status = "Confirmed", UpdatedAt = DateTime.UtcNow });
         await db.SaveChangesAsync();
 
-        var service = new CustomerService(db, new FakeLoyaltySmsService(), new InMemoryCustomerBalanceLock());
+        var service = new CustomerService(db, new FakeLoyaltySmsService(), new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
         var history = await service.GetHistoryAsync("+79990001122", CancellationToken.None);
 
         Assert.Equal(2, history.Count);
@@ -88,7 +88,7 @@ public sealed class CustomerHistoryAndReportsServerTests
         db.Customers.Add(new Customer { Id = 1, Phone = "+79990001122", Name = "Иван", IsDeleted = true, CreatedAt = DateTime.UtcNow });
         await db.SaveChangesAsync();
 
-        var service = new CustomerService(db, new FakeLoyaltySmsService(), new InMemoryCustomerBalanceLock());
+        var service = new CustomerService(db, new FakeLoyaltySmsService(), new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
         await Assert.ThrowsAsync<NotFoundException>(() => service.GetHistoryAsync("+79990001122", CancellationToken.None));
     }
 
@@ -99,7 +99,7 @@ public sealed class CustomerHistoryAndReportsServerTests
         db.Customers.Add(new Customer { Id = 1, Phone = "+79990001122", Name = "Иван", CreatedAt = DateTime.UtcNow });
         await db.SaveChangesAsync();
         var sms = new FakeLoyaltySmsService();
-        var service = new CustomerService(db, sms, new InMemoryCustomerBalanceLock());
+        var service = new CustomerService(db, sms, new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
 
         await service.RequestPhoneChangeAsync(new RequestPhoneChangeRequest("+79990001122", "Иван", "+79990002233"), CancellationToken.None);
         var code = sms.SentCodes.Single().Code;
@@ -128,7 +128,7 @@ public sealed class CustomerHistoryAndReportsServerTests
         });
         await db.SaveChangesAsync();
 
-        var service = new CustomerService(db, new FakeLoyaltySmsService(), new InMemoryCustomerBalanceLock());
+        var service = new CustomerService(db, new FakeLoyaltySmsService(), new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
         await Assert.ThrowsAsync<ValidationExceptionEx>(() => service.ConfirmPhoneChangeAsync(new ConfirmPhoneChangeRequest("+79990001122", "Иван", "+79990002233", "123456"), CancellationToken.None));
     }
 

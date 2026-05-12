@@ -98,7 +98,6 @@ public partial class MainForm : Form
 
         buttonConfirm.Visible = false;
         buttonRollback.Visible = false;
-        buttonCreateTestPurchase.Visible = false;
         buttonSwitchUser.Text = "Сменить пользователя";
 
         RebuildTabs();
@@ -323,7 +322,6 @@ public partial class MainForm : Form
         buttonCalculate.Enabled = _operationCoordinator.CanCalculate;
         buttonConfirm.Enabled = false;
         buttonRollback.Enabled = false;
-        buttonCreateTestPurchase.Enabled = false;
 
         buttonOpsSearchCustomer.Enabled = _roleAccessService.CanOpenCustomerOperationsTab(_sessionContext.Role);
         buttonOpenRegistration.Enabled = _roleAccessService.CanOpenCustomerOperationsTab(_sessionContext.Role);
@@ -795,10 +793,6 @@ public partial class MainForm : Form
         });
     }
 
-    private void buttonCreateTestPurchase_Click(object sender, EventArgs e)
-    {
-    }
-
     private IReadOnlyCollection<PurchaseItemInput> BuildItemsFromGrid()
     {
         var list = new List<PurchaseItemInput>();
@@ -832,13 +826,5 @@ public partial class MainForm : Form
         {
             UiErrorHelper.ShowError(this, ex);
         }
-    }
-
-    private sealed class ReceiptItemRow
-    {
-        public int ProductId { get; set; }
-        public decimal Quantity { get; set; }
-        public decimal Price { get; set; }
-        public int? CategoryId { get; set; }
     }
 }

@@ -60,22 +60,6 @@ public sealed class DesktopApiRoutingTests
         }, handler.Paths);
     }
 
-    private sealed class CapturingHandler : HttpMessageHandler
-    {
-        private readonly Func<HttpRequestMessage, HttpResponseMessage> _respond;
-        public List<string> Paths { get; } = new();
-
-        public CapturingHandler(Func<HttpRequestMessage, HttpResponseMessage> respond)
-        {
-            _respond = respond;
-        }
-
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-        {
-            Paths.Add(request.RequestUri!.AbsolutePath);
-            return Task.FromResult(_respond(request));
-        }
-    }
 
     private static HttpResponseMessage Json(string json)
         => new(HttpStatusCode.OK)

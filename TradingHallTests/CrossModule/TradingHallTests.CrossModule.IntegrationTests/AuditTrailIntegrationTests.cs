@@ -13,7 +13,7 @@ public sealed class AuditTrailIntegrationTests
     {
         await using var db = TestContexts.CreateLoyaltyDb(Guid.NewGuid().ToString());
         var sms = new FakeLoyaltySmsService();
-        var customerService = new CustomerService(db, sms, new InMemoryCustomerBalanceLock());
+        var customerService = new CustomerService(db, sms, new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
         var offerService = new OfferService(db, sms);
 
         var customer = await customerService.RegisterAsync(new CustomerRegisterRequest("+79995550000", "Елена"), CancellationToken.None);
