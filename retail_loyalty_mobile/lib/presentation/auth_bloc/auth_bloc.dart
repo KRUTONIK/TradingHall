@@ -10,7 +10,10 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
   AuthBloc(this.repository) : super(const AuthState.checking()) {
     on<AuthStarted>(_onStarted);
     on<AuthPhoneSubmitted>(_onPhoneSubmitted);
+    on<AuthRegistrationSubmitted>(_onRegistrationSubmitted);
     on<AuthCodeSubmitted>(_onCodeSubmitted);
+    on<AuthRegisterModeRequested>(_onRegisterModeRequested);
+    on<AuthLoginModeRequested>(_onLoginModeRequested);
     on<AuthBackToPhoneRequested>(_onBackToPhoneRequested);
     on<AuthLogoutRequested>(_onLogoutRequested);
   }
@@ -52,6 +55,60 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
     }
   }
 
+  Future<void> _onRegistrationSubmitted(
+    AuthRegistrationSubmitted event,
+    Emitter<AuthState> emit,
+  ) async {
+    final phone = PhoneValidator.normalize(event.phone);
+    final name = event.name.trim();
+    final validationError = PhoneValidator.validate(phone);
+
+    if (validationError != null) {
+      emit(state.copyWith(step: AuthStep.register, phone: phone, error: validationError));
+      return;
+    }
+
+    if (name.isEmpty) {
+      emit(state.copyWith(step: AuthStep.register, phone: phone, error: 'Введите имя.'));
+      return;
+    }
+
+    emit(state.copyWith(step: AuthStep.register, phone: phone, isLoading: true, clearError: true));
+
+    String? error;
+    final customer = await repository.registerCustomer(
+      phone: phone,
+      name: name,
+      onError: (message) => error = message,
+    );
+
+    if (customer == null) {
+      emit(state.copyWith(
+        step: AuthStep.register,
+        phone: phone,
+        isLoading: false,
+        error: error ?? 'Не удалось зарегистрироваться.',
+      ));
+      return;
+    }
+
+    final isSent = await repository.requestCustomerLoginCode(
+      phone: phone,
+      onError: (message) => error = message,
+    );
+
+    if (isSent) {
+      emit(state.copyWith(step: AuthStep.code, phone: phone, isLoading: false, clearError: true));
+    } else {
+      emit(state.copyWith(
+        step: AuthStep.phone,
+        phone: phone,
+        isLoading: false,
+        error: error ?? 'Регистрация завершена, но SMS-код для входа отправить не удалось.',
+      ));
+    }
+  }
+
   Future<void> _onCodeSubmitted(AuthCodeSubmitted event, Emitter<AuthState> emit) async {
     final phone = state.phone;
     final code = event.code.trim();
@@ -84,6 +141,14 @@ class AuthBloc extends Bloc<AuthEvent, AuthState> {
         error: error ?? 'Не удалось подтвердить SMS-код.',
       ));
     }
+  }
+
+  void _onRegisterModeRequested(AuthRegisterModeRequested event, Emitter<AuthState> emit) {
+    emit(state.copyWith(step: AuthStep.register, isLoading: false, clearError: true));
+  }
+
+  void _onLoginModeRequested(AuthLoginModeRequested event, Emitter<AuthState> emit) {
+    emit(state.copyWith(step: AuthStep.phone, isLoading: false, clearError: true));
   }
 
   void _onBackToPhoneRequested(AuthBackToPhoneRequested event, Emitter<AuthState> emit) {

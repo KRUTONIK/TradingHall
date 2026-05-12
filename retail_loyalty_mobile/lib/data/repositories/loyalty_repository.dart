@@ -59,6 +59,24 @@ class LoyaltyRepository implements LoyaltyApiInterface {
     await _tokenStorage.clear();
   }
 
+
+  @override
+  Future<Customer?> registerCustomer({
+    required String phone,
+    required String name,
+    OnErrorCallback? onError,
+  }) =>
+      _guard<Customer>(
+        () async {
+          final response = await _dio.post(
+            '/api/customers/register',
+            data: {'phone': phone, 'name': name},
+          );
+          return CustomerDto.fromJson(_asMap(response.data)).toDomain();
+        },
+        onError: onError,
+      );
+
   @override
   Future<bool> requestCustomerLoginCode({required String phone, OnErrorCallback? onError}) async {
     final result = await _guard<bool>(

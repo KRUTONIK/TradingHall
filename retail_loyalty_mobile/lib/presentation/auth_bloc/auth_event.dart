@@ -20,6 +20,16 @@ class AuthPhoneSubmitted extends AuthEvent {
   List<Object?> get props => [phone];
 }
 
+class AuthRegistrationSubmitted extends AuthEvent {
+  final String phone;
+  final String name;
+
+  const AuthRegistrationSubmitted({required this.phone, required this.name});
+
+  @override
+  List<Object?> get props => [phone, name];
+}
+
 class AuthCodeSubmitted extends AuthEvent {
   final String code;
 
@@ -27,6 +37,14 @@ class AuthCodeSubmitted extends AuthEvent {
 
   @override
   List<Object?> get props => [code];
+}
+
+class AuthRegisterModeRequested extends AuthEvent {
+  const AuthRegisterModeRequested();
+}
+
+class AuthLoginModeRequested extends AuthEvent {
+  const AuthLoginModeRequested();
 }
 
 class AuthBackToPhoneRequested extends AuthEvent {
