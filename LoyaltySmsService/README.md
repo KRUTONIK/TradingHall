@@ -7,7 +7,7 @@ SMS-сервис для модуля лояльности. Сервис прин
 - `LoyaltySmsService.Api` — REST API, контроллеры, модели запросов/ответов, простая история отправок и ручная DI-регистрация активного провайдера.
 - `LoyaltySmsService.Abstractions` — общий минимальный контракт `ISmsProvider`, чтобы проекты реализаций не зависели от API.
 - `LoyaltySmsService.SmsRu` — отдельный проект реализации отправки через SMS.ru. Его настройки лежат внутри этого проекта.
-- `LoyaltySmsService.ConsoleDebug` — отдельный проект debug-реализации, которая выводит SMS в консоль и не делает внешних HTTP-запросов.
+- `LoyaltySmsService.InMemoryDebug` — отдельный проект debug-реализации, которая сохраняет отправленные сообщения в памяти и показывает их в браузере.
 
 ## Выбор реализации
 
@@ -16,26 +16,46 @@ SMS-сервис для модуля лояльности. Сервис прин
 По умолчанию подключен debug-провайдер:
 
 ```csharp
-builder.Services.AddSingleton<ISmsProvider, ConsoleDebugSmsProvider>();
+builder.Services.AddSingleton<InMemoryDebugSmsStore>();
+builder.Services.AddSingleton<ISmsProvider, InMemoryDebugSmsProvider>();
 ```
 
-Для SMS.ru замените эту строку на:
+Для SMS.ru замените регистрацию debug-провайдера на:
 
 ```csharp
 builder.Services.AddSingleton<ISmsProvider>(_ =>
     SmsRuSmsProvider.FromSettingsFile(new HttpClient()));
 ```
 
-## ConsoleDebug
+## InMemoryDebug
 
-`ConsoleDebugSmsProvider` выводит сообщение в консоль:
+`InMemoryDebugSmsProvider` не отправляет реальные SMS. Он сохраняет сообщение в in-memory коллекцию:
 
 - id debug-отправки;
 - телефон;
 - тип сообщения;
-- текст сообщения.
+- текст сообщения;
+- дату отправки.
 
-Этот провайдер удобен для локальной разработки и тестов, потому что не отправляет реальные SMS.
+Посмотреть сообщения через браузер:
+
+```text
+/debug/sms
+```
+
+JSON-версия, сгруппированная по номеру телефона и типу сообщения:
+
+```text
+/debug/sms/json
+```
+
+Очистить debug-сообщения:
+
+```text
+DELETE /debug/sms
+```
+
+Тип `code` отображается как `Коды`, тип `offer` — как `Предложения`.
 
 ## SMS.ru
 

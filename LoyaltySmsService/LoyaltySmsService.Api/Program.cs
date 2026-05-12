@@ -1,7 +1,7 @@
 using LoyaltySmsService.Abstractions;
 using LoyaltySmsService.Api.Services;
 using LoyaltySmsService.Api.Storage;
-using LoyaltySmsService.ConsoleDebug;
+using LoyaltySmsService.InMemoryDebug;
 using LoyaltySmsService.SmsRu;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.OpenApi.Models;
@@ -20,16 +20,18 @@ builder.Services.AddSwaggerGen(options =>
 {
     options.SwaggerDoc("v1", new OpenApiInfo { Title = "SMS Gateway API", Version = "v1" });
 });
-builder.Services.AddControllers();
+builder.Services.AddControllers()
+    .AddApplicationPart(typeof(InMemoryDebugSmsController).Assembly);
 builder.Services.Configure<ApiBehaviorOptions>(options =>
 {
     options.InvalidModelStateResponseFactory = _ =>
         new BadRequestObjectResult(new { error = "Некорректный запрос" });
 });
 
-builder.Services.AddSingleton<ISmsProvider, ConsoleDebugSmsProvider>();
+builder.Services.AddSingleton<InMemoryDebugSmsStore>();
+builder.Services.AddSingleton<ISmsProvider, InMemoryDebugSmsProvider>();
 
-// Для реальной отправки через SMS.ru замените строку выше на эту регистрацию:
+// Для реальной отправки через SMS.ru замените две строки выше на эту регистрацию:
 // builder.Services.AddSingleton<ISmsProvider>(_ =>
 //     SmsRuSmsProvider.FromSettingsFile(new HttpClient()));
 
