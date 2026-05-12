@@ -1,7 +1,7 @@
 import 'package:equatable/equatable.dart';
 import 'package:retail_loyalty_mobile/domain/models/token_session.dart';
 
-enum AuthStep { checkingSession, phone, code, authenticated }
+enum AuthStep { checkingSession, phone, register, code, authenticated }
 
 class AuthState extends Equatable {
   final AuthStep step;

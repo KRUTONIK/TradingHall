@@ -14,11 +14,13 @@ class AuthPage extends StatefulWidget {
 
 class _AuthPageState extends State<AuthPage> {
   final TextEditingController _phoneController = TextEditingController();
+  final TextEditingController _nameController = TextEditingController();
   final TextEditingController _codeController = TextEditingController();
 
   @override
   void dispose() {
     _phoneController.dispose();
+    _nameController.dispose();
     _codeController.dispose();
     super.dispose();
   }
@@ -45,9 +47,11 @@ class _AuthPageState extends State<AuthPage> {
                       const SizedBox(height: 28),
                       AnimatedSwitcher(
                         duration: const Duration(milliseconds: 250),
-                        child: state.step == AuthStep.code
-                            ? _buildCodeStep(context, state)
-                            : _buildPhoneStep(context, state),
+                        child: switch (state.step) {
+                          AuthStep.code => _buildCodeStep(context, state),
+                          AuthStep.register => _buildRegisterStep(context, state),
+                          _ => _buildPhoneStep(context, state),
+                        },
                       ),
                     ],
                   ),
@@ -89,6 +93,66 @@ class _AuthPageState extends State<AuthPage> {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               : const Text('Получить SMS-код'),
+        ),
+        const SizedBox(height: 8),
+        TextButton(
+          onPressed: state.isLoading
+              ? null
+              : () => context.read<AuthBloc>().add(const AuthRegisterModeRequested()),
+          child: const Text('Нет карты лояльности? Зарегистрироваться'),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildRegisterStep(BuildContext context, AuthState state) {
+    return Column(
+      key: const ValueKey('register-step'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        TextField(
+          controller: _nameController,
+          textCapitalization: TextCapitalization.words,
+          enabled: !state.isLoading,
+          decoration: const InputDecoration(
+            labelText: 'Имя',
+            hintText: 'Иван Иванов',
+            prefixIcon: Icon(Icons.person_outline),
+          ),
+          onSubmitted: (_) => _register(context),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _phoneController,
+          keyboardType: TextInputType.phone,
+          enabled: !state.isLoading,
+          decoration: const InputDecoration(
+            labelText: 'Номер телефона',
+            hintText: '+79990000000',
+            prefixIcon: Icon(Icons.phone_outlined),
+          ),
+          onSubmitted: (_) => _register(context),
+        ),
+        if (state.error != null) ...[
+          const SizedBox(height: 12),
+          ErrorPanel(message: state.error!),
+        ],
+        const SizedBox(height: 16),
+        ElevatedButton(
+          onPressed: state.isLoading ? null : () => _register(context),
+          child: state.isLoading
+              ? const SizedBox.square(
+                  dimension: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Text('Зарегистрироваться и получить SMS-код'),
+        ),
+        const SizedBox(height: 8),
+        TextButton(
+          onPressed: state.isLoading
+              ? null
+              : () => context.read<AuthBloc>().add(const AuthLoginModeRequested()),
+          child: const Text('Уже есть карта? Войти'),
         ),
       ],
     );
@@ -150,6 +214,15 @@ class _AuthPageState extends State<AuthPage> {
     context.read<AuthBloc>().add(AuthPhoneSubmitted(_phoneController.text));
   }
 
+  void _register(BuildContext context) {
+    context.read<AuthBloc>().add(
+          AuthRegistrationSubmitted(
+            phone: _phoneController.text,
+            name: _nameController.text,
+          ),
+        );
+  }
+
   void _confirmCode(BuildContext context) {
     context.read<AuthBloc>().add(AuthCodeSubmitted(_codeController.text));
   }
@@ -180,7 +253,7 @@ class _AuthHeader extends StatelessWidget {
         ),
         const SizedBox(height: 8),
         Text(
-          'Войдите по номеру телефона, чтобы посмотреть бонусы, историю операций и персональные предложения.',
+          'Войдите или зарегистрируйтесь по номеру телефона, чтобы посмотреть бонусы, историю операций и персональные предложения.',
           textAlign: TextAlign.center,
           style: Theme.of(context).textTheme.bodyLarge,
         ),
