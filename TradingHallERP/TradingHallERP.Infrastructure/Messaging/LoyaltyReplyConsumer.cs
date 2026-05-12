@@ -303,7 +303,7 @@ public sealed class LoyaltyReplyConsumer : BackgroundService
 
         return _messagePublisher.PublishAsync(
             CashDeskReceiptExchange,
-            $"receipt.updated.{workstationCode}",
+            "receipt.updated",
             "CashDeskReceiptUpdatedEvent",
             correlationId,
             workstationCode,

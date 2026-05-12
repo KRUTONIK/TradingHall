@@ -40,7 +40,6 @@ internal sealed class CashDeskTestFactory : WebApplicationFactory<Program>
         {
             configuration.AddInMemoryCollection(new Dictionary<string, string?>
             {
-                ["WORKSTATION_CODE"] = TestDataFactory.WorkstationCode,
                 ["ConnectionStrings:CashDeskLocalDb"] = $"Data Source={DbPath}",
                 ["Erp:BaseUrl"] = "http://erp-test",
                 ["Sync:Enabled"] = "false",
@@ -60,7 +59,8 @@ internal sealed class CashDeskTestFactory : WebApplicationFactory<Program>
             services.RemoveAll<IEmailReceiptClient>();
             services.RemoveAll<CashDeskServer.Api.State.CashDeskSessionState>();
 
-            services.AddSingleton(new CashDeskServer.Api.State.CashDeskSessionState());
+            services.AddSingleton<CashDeskServer.Api.State.CashDeskSessionState>(sp =>
+                new CashDeskServer.Api.State.CashDeskSessionState(sp.GetRequiredService<IHttpContextAccessor>()));
             services.AddSingleton(new ErpClient(new HttpClient(new StubHttpMessageHandler(HandleErpAsync))
             {
                 BaseAddress = new Uri("http://erp-test")
@@ -128,10 +128,15 @@ internal sealed class CashDeskTestFactory : WebApplicationFactory<Program>
 
         if (path == "/api/workstations/ensure")
         {
+            var body = request.Content is null
+                ? string.Empty
+                : await request.Content.ReadAsStringAsync(cancellationToken);
+            var workstationCode = ReadString(body, "workstationCode") ?? TestDataFactory.WorkstationCode;
+
             return await JsonAsync(HttpStatusCode.OK, new
             {
-                workstationCode = TestDataFactory.WorkstationCode,
-                queueName = "cashdesk.WS-TEST-01",
+                workstationCode,
+                queueName = $"cashdesk.{workstationCode}",
                 isReady = true
             });
         }
@@ -306,6 +311,22 @@ internal sealed class CashDeskTestFactory : WebApplicationFactory<Program>
         catch
         {
             // Это тестовая имитация RabbitMQ. Если она упала, сам сценарий покажет ошибку в проверке.
+        }
+    }
+
+
+    private static string? ReadString(string json, string propertyName)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            return document.RootElement.TryGetProperty(propertyName, out var value)
+                ? value.GetString()
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
         }
     }
 

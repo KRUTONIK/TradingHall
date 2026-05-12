@@ -23,7 +23,7 @@ public sealed class ClientSerializationTests
 
             return StubHttpMessageHandler.Json(
                 HttpStatusCode.OK,
-                "{\"workstationCode\":\"WS-01\",\"queueName\":\"cashdesk.WS-01\",\"isReady\":true}");
+                "{\"workstationCode\":\"WS-01\",\"queueName\":\"desktop.receipts.WS-01\",\"isReady\":true}");
         });
 
         var client = new ErpClient(new HttpClient(handler) { BaseAddress = new Uri("http://localhost:8081") });

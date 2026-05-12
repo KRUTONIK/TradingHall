@@ -41,7 +41,7 @@ public sealed class ShiftController : ControllerBase
             var shift = await _storage.OpenShiftAsync(
                 _sessionState.CashierLogin,
                 _sessionState.CashierName,
-                _sessionState.WorkstationCode!,
+                GetWorkstationCode(),
                 cancellationToken);
 
             await _operationLogger.LogAsync(
@@ -116,7 +116,7 @@ public sealed class ShiftController : ControllerBase
             return Unauthorized(new { error = "Сначала войдите под кассиром" });
         }
 
-        if (!_sessionState.IsWorkstationBound)
+        if (string.IsNullOrWhiteSpace(GetWorkstationCode()))
         {
             return BadRequest(new { error = "Рабочее место кассы ещё не привязано" });
         }
@@ -126,6 +126,6 @@ public sealed class ShiftController : ControllerBase
 
     private string GetWorkstationCode()
     {
-        return _sessionState.WorkstationCode ?? _workstationCodeProvider.GetWorkstationCode();
+        return _sessionState.WorkstationCode ?? string.Empty;
     }
 }

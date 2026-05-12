@@ -429,7 +429,8 @@ public sealed class MainForm : Form
 
     private async Task EnsureWorkstationAsync()
     {
-        var workstation = await _api.Workstation.EnsureAsync();
+        _api.SetWorkstationCode(_config.Workstation.WorkstationCode, Environment.MachineName);
+        var workstation = await _api.Workstation.EnsureAsync(_config.Workstation.WorkstationCode, Environment.MachineName);
         _workstationLabel.Text = $"Рабочее место: {workstation.WorkstationCode} ({(workstation.IsReady ? "готово" : "не готово")})";
         SetStatus("Рабочее место кассы проверено");
     }

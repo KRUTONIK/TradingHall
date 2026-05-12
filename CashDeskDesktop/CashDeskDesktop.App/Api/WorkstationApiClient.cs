@@ -11,8 +11,17 @@ public sealed class WorkstationApiClient
         _api = api;
     }
 
-    public Task<EnsureWorkstationResponse> EnsureAsync(CancellationToken cancellationToken = default)
+    public Task<EnsureWorkstationResponse> EnsureAsync(
+        string workstationCode,
+        string? machineName = null,
+        CancellationToken cancellationToken = default)
     {
-        return _api.PostAsync<EnsureWorkstationResponse>("/api/workstation/ensure", cancellationToken: cancellationToken);
+        var request = new EnsureWorkstationRequest
+        {
+            WorkstationCode = workstationCode,
+            MachineName = string.IsNullOrWhiteSpace(machineName) ? Environment.MachineName : machineName
+        };
+
+        return _api.PostAsync<EnsureWorkstationResponse>("/api/workstation/ensure", request, cancellationToken);
     }
 }

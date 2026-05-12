@@ -41,7 +41,7 @@ public sealed class TradingHallErpClient : ITradingHallErpClient
         return await ReadOrThrowAsync<CashierMirrorDto>(response, "erp_login_failed", "Не удалось выполнить вход кассира через ERP.", cancellationToken);
     }
 
-    public async Task AttachWorkstationAsync(string workstationCode, string machineName, CancellationToken cancellationToken)
+    public async Task<EnsureWorkstationResponse> AttachWorkstationAsync(string workstationCode, string machineName, CancellationToken cancellationToken)
     {
         using var request = new HttpRequestMessage(HttpMethod.Post, "/api/workstations/attach-loyalty")
         {
@@ -56,7 +56,7 @@ public sealed class TradingHallErpClient : ITradingHallErpClient
         request.Headers.Add("X-Internal-Key", _configuration["Erp:InternalSharedKey"]);
 
         using var response = await _httpClient.SendAsync(request, cancellationToken);
-        _ = await ReadOrThrowAsync<EnsureWorkstationResponse>(response, "erp_attach_failed", "Не удалось автоматически привязать модуль лояльности к очереди ERP.", cancellationToken);
+        return await ReadOrThrowAsync<EnsureWorkstationResponse>(response, "erp_attach_failed", "Не удалось привязать desktop-модуль лояльности к очереди ERP.", cancellationToken);
     }
 
     public async Task<IReadOnlyCollection<ProductReferenceDto>> GetProductsAsync(string accessToken, CancellationToken cancellationToken)

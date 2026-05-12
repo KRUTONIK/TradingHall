@@ -117,7 +117,7 @@ public sealed class SalesWorkflowService
             _logger.LogInformation(
                 "Публикуем событие для Loyalty: exchange={Exchange}, routingKey={RoutingKey}, messageType={MessageType}, correlationId={CorrelationId}, receiptId={ReceiptId}, status={Status}",
                 CommandExchange,
-                $"loyalty.{request.WorkstationCode}",
+                "loyalty.commands",
                 "CalculateLoyaltyCommand",
                 correlationId,
                 receipt.Id,
@@ -125,7 +125,7 @@ public sealed class SalesWorkflowService
 
             await _messagePublisher.PublishAsync(
                 CommandExchange,
-                $"loyalty.{request.WorkstationCode}",
+                "loyalty.commands",
                 "CalculateLoyaltyCommand",
                 correlationId,
                 request.WorkstationCode,
@@ -376,7 +376,7 @@ public sealed class SalesWorkflowService
         _logger.LogInformation(
             "Публикуем подтверждение оплаты для Loyalty: exchange={Exchange}, routingKey={RoutingKey}, messageType={MessageType}, receiptId={ReceiptId}, correlationId={CorrelationId}, workstationCode={WorkstationCode}",
             CommandExchange,
-            $"loyalty.{request.WorkstationCode}",
+            "loyalty.commands",
             "ConfirmReceiptCommand",
             receipt.Id,
             correlationId,
@@ -384,7 +384,7 @@ public sealed class SalesWorkflowService
 
         await _messagePublisher.PublishAsync(
             CommandExchange,
-            $"loyalty.{request.WorkstationCode}",
+            "loyalty.commands",
             "ConfirmReceiptCommand",
             correlationId,
             request.WorkstationCode,
@@ -423,7 +423,7 @@ public sealed class SalesWorkflowService
 
         await _messagePublisher.PublishAsync(
             CommandExchange,
-            $"loyalty.{request.WorkstationCode}",
+            "loyalty.commands",
             "RollbackReceiptCommand",
             correlationId,
             request.WorkstationCode,
@@ -631,7 +631,7 @@ public sealed class SalesWorkflowService
 
         return _messagePublisher.PublishAsync(
             CashDeskReceiptExchange,
-            $"receipt.updated.{workstationCode}",
+            "receipt.updated",
             "CashDeskReceiptUpdatedEvent",
             correlationId,
             workstationCode,

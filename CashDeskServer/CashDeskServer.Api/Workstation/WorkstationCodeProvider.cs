@@ -1,36 +1,28 @@
-using System.Net.NetworkInformation;
-using System.Security.Cryptography;
-using System.Text;
+using Microsoft.AspNetCore.Http;
 
 namespace CashDeskServer.Api.Workstation;
 
 public sealed class WorkstationCodeProvider
 {
-    private readonly IConfiguration _configuration;
+    public const string WorkstationCodeHeader = "X-Workstation-Code";
+    public const string MachineNameHeader = "X-Machine-Name";
 
-    public WorkstationCodeProvider(IConfiguration configuration)
+    private readonly IHttpContextAccessor? _httpContextAccessor;
+
+    public WorkstationCodeProvider(IConfiguration configuration, IHttpContextAccessor? httpContextAccessor = null)
     {
-        _configuration = configuration;
+        _httpContextAccessor = httpContextAccessor;
     }
 
     public string GetWorkstationCode()
     {
-        var configured = _configuration["WORKSTATION_CODE"];
-        if (!string.IsNullOrWhiteSpace(configured))
-        {
-            return configured;
-        }
-
-        var machineName = Environment.MachineName;
-        var mac = NetworkInterface.GetAllNetworkInterfaces()
-            .FirstOrDefault(x => x.OperationalStatus == OperationalStatus.Up && x.NetworkInterfaceType != NetworkInterfaceType.Loopback)?
-            .GetPhysicalAddress()
-            .ToString();
-
-        var raw = $"{machineName}|{mac}";
-        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw)));
-        return $"WS-{hash[..12]}";
+        var headerValue = _httpContextAccessor?.HttpContext?.Request.Headers[WorkstationCodeHeader].FirstOrDefault();
+        return string.IsNullOrWhiteSpace(headerValue) ? string.Empty : headerValue.Trim();
     }
 
-    public string GetMachineName() => Environment.MachineName;
+    public string GetMachineName()
+    {
+        var headerValue = _httpContextAccessor?.HttpContext?.Request.Headers[MachineNameHeader].FirstOrDefault();
+        return string.IsNullOrWhiteSpace(headerValue) ? Environment.MachineName : headerValue.Trim();
+    }
 }

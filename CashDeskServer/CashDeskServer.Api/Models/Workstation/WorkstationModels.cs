@@ -3,7 +3,7 @@ namespace CashDeskServer.Api.Models.Workstation;
 public sealed record EnsureWorkstationRequest(
     string WorkstationCode,
     string MachineName,
-    string ClientType);
+    string ClientType = "cashdesk");
 
 public sealed record EnsureWorkstationResponse(
     string WorkstationCode,

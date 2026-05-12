@@ -6,8 +6,6 @@ using LoyaltyServer.Infrastructure.Http;
 using LoyaltyServer.Infrastructure.Messaging;
 using LoyaltyServer.Infrastructure.Persistence;
 using LoyaltyServer.Infrastructure.Security;
-using LoyaltyServer.Infrastructure.Startup;
-using LoyaltyServer.Infrastructure.Workstation;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -35,9 +33,6 @@ public static class DependencyInjection
 
         services.AddSingleton<IPasswordHasher, Sha256PasswordHasher>();
         services.AddSingleton<ITokenService, JwtTokenService>();
-        services.AddSingleton<WorkstationCodeProvider>();
-        services.AddSingleton<IWorkstationCodeProvider>(sp => sp.GetRequiredService<WorkstationCodeProvider>());
-
         services.AddHttpClient<ITradingHallErpClient, TradingHallErpClient>(client =>
         {
             client.BaseAddress = new Uri(configuration["Erp:BaseUrl"] ?? "http://localhost:8081");
@@ -56,7 +51,6 @@ public static class DependencyInjection
         });
 
         services.AddSingleton<IMessagePublisher, RabbitMqPublisher>();
-        services.AddHostedService<WorkstationAttachHostedService>();
         services.AddHostedService<LoyaltyCommandConsumer>();
 
         return services;

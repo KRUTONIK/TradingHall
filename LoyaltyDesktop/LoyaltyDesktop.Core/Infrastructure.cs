@@ -171,7 +171,7 @@ public sealed class SalesApiClient : ISalesApiClient
     public async Task<EnsureWorkstationModel> EnsureWorkstationAsync(string workstationCode, string machineName, string token, CancellationToken cancellationToken)
     {
         _client.SetBearer(token);
-        return await (await _client.PostAsJsonAsync("api/desktop/workstations/ensure", new { workstationCode, machineName, clientType = "cashdesk" }, cancellationToken)).ReadOrThrowAsync<EnsureWorkstationModel>();
+        return await (await _client.PostAsJsonAsync("api/desktop/workstations/ensure", new { workstationCode, machineName, clientType = "loyalty-module" }, cancellationToken)).ReadOrThrowAsync<EnsureWorkstationModel>();
     }
 
     public async Task<PurchaseLoyaltyResultModel> CalculateAsync(CalculatePurchaseRequestModel request, string token, CancellationToken cancellationToken)

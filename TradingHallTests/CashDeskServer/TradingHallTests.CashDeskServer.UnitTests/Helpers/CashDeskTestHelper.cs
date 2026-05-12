@@ -12,19 +12,27 @@ namespace TradingHallTests.CashDeskServerTests.UnitTests.Helpers;
 
 internal static class CashDeskTestHelper
 {
-    public static Task<CashDeskServer.Api.Models.Auth.CashierLoginResponse> LoginCashierAsync(HttpClient client)
+    public static Task<CashDeskServer.Api.Models.Auth.CashierLoginResponse> LoginCashierAsync(HttpClient client, string? workstationCode = null)
     {
-        return AuthTestHelper.LoginCashierAsync(client);
+        return AuthTestHelper.LoginCashierAsync(client, workstationCode);
     }
 
-    public static Task<CashDeskServer.Api.Models.Auth.CashierLoginResponse> LoginManagerAsync(HttpClient client)
+    public static Task<CashDeskServer.Api.Models.Auth.CashierLoginResponse> LoginManagerAsync(HttpClient client, string? workstationCode = null)
     {
-        return AuthTestHelper.LoginManagerAsync(client);
+        return AuthTestHelper.LoginManagerAsync(client, workstationCode);
     }
 
-    public static async Task<EnsureWorkstationResponse> EnsureWorkstationAsync(HttpClient client)
+    public static async Task<EnsureWorkstationResponse> EnsureWorkstationAsync(HttpClient client, string? workstationCode = null)
     {
-        var response = await client.PostAsync("/api/workstation/ensure", content: null);
+        var code = string.IsNullOrWhiteSpace(workstationCode)
+            ? TestDataFactory.WorkstationCode
+            : workstationCode.Trim();
+
+        AuthTestHelper.EnsureWorkstationHeaders(client, code);
+
+        var response = await client.PostAsJsonAsync(
+            "/api/workstation/ensure",
+            new EnsureWorkstationRequest(code, "TEST-PC"));
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         return await AssertHelper.ReadJsonAsync<EnsureWorkstationResponse>(response);

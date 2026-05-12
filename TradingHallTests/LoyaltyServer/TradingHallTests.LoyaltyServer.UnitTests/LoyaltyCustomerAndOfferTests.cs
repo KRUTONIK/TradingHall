@@ -121,7 +121,8 @@ public sealed class LoyaltyCustomerAndOfferTests
 
         public Task<CashierMirrorDto> CashierLoginAsync(string login, string password, CancellationToken cancellationToken)
             => Task.FromResult(new CashierMirrorDto(1, "Кассир", "Cashier"));
-        public Task AttachWorkstationAsync(string workstationCode, string machineName, CancellationToken cancellationToken) => Task.CompletedTask;
+        public Task<LoyaltyServer.Application.Models.EnsureWorkstationResponse> AttachWorkstationAsync(string workstationCode, string machineName, CancellationToken cancellationToken)
+        => Task.FromResult(new LoyaltyServer.Application.Models.EnsureWorkstationResponse(workstationCode, $"desktop.receipts.{workstationCode}", true));
         public Task<bool> PingAsync(CancellationToken cancellationToken) => Task.FromResult(true);
         public Task<IReadOnlyCollection<ProductReferenceDto>> GetProductsAsync(string accessToken, CancellationToken cancellationToken)
         {

@@ -134,6 +134,6 @@ public sealed class InvoiceController : ControllerBase
 
     private string GetWorkstationCode()
     {
-        return _sessionState.WorkstationCode ?? _workstationCodeProvider.GetWorkstationCode();
+        return _sessionState.WorkstationCode ?? string.Empty;
     }
 }

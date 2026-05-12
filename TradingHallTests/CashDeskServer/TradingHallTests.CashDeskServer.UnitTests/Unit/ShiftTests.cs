@@ -213,12 +213,7 @@ public sealed class ShiftTests
 
     private static WorkstationCodeProvider CreateProvider()
     {
-        var config = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["WORKSTATION_CODE"] = TestDataFactory.WorkstationCode
-            })
-            .Build();
+        var config = new ConfigurationBuilder().Build();
 
         return new WorkstationCodeProvider(config);
     }

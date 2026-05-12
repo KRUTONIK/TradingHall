@@ -12,7 +12,7 @@ public sealed class DesktopInfrastructureTests
 
         Assert.Equal("desktop.receipts.WS-77", options.GetPurchaseInboxQueueName());
         Assert.Equal("desktop.WS-77", options.GetPurchaseInboxRoutingKey());
-        Assert.Equal("cashdesk.WS-77", options.GetCalculationRoutingKey());
+        Assert.Equal("cashdesk.calculations", options.GetCalculationRoutingKey());
     }
 
     [Fact]
