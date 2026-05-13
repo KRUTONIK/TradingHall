@@ -28,14 +28,14 @@ public sealed class DesktopAdditionalFlowIntegrationTests
         var before = await env.CustomerCards.SearchAsync("+79990001122", CancellationToken.None);
 
         var calculation = await env.PurchaseWorkflow.CalculateAsync(
-            new LoyaltyDesktop.Core.CalculatePurchaseRequestModel(
+            new CalculatePurchaseRequestModel(
                 "WS-01",
                 "+79990001122",
                 1000m,
                 null,
                 50m,
                 "WS-01",
-                new[] { new LoyaltyDesktop.Core.PurchaseItemInput(1, 1m, 1000m) }),
+                new[] { new PurchaseItemInput(1, 1m, 1000m) }),
             CancellationToken.None);
 
         var rollback = await env.PurchaseWorkflow.RollbackAsync(calculation.ReceiptId, "WS-01", "Не оплачено", CancellationToken.None);

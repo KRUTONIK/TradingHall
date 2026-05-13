@@ -1,7 +1,6 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using LoyaltyDesktop.Core;
 using Xunit;
 
 namespace TradingHallTests.LoyaltyDesktopTests.UnitTests;

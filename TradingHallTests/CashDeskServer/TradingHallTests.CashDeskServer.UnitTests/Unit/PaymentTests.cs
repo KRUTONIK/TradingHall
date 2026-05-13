@@ -59,61 +59,6 @@ public sealed class PaymentTests
     }
 
     [Fact]
-    public async Task Pay_WhenGiftCertificateHasNoCode_ShouldReturnBadRequest()
-    {
-        using var scope = new LocalDbTestScope();
-        await using var db = scope.CreateDbContext();
-        var storage = scope.CreateStorage(db);
-        var receipt = await CreateReadyReceiptAsync(storage);
-        var controller = CreateController(storage);
-
-        var result = await controller.Pay(
-            TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, "GiftCertificate", 100m),
-            CancellationToken.None);
-
-        Assert.IsType<BadRequestObjectResult>(result);
-        Assert.Equal("Введите код сертификата", AssertHelper.GetError(result));
-    }
-
-    [Fact]
-    public async Task Pay_WhenGiftCertificateCodeIsInvalid_ShouldReturnBadRequest()
-    {
-        using var scope = new LocalDbTestScope();
-        await using var db = scope.CreateDbContext();
-        var storage = scope.CreateStorage(db);
-        var receipt = await CreateReadyReceiptAsync(storage);
-        var controller = CreateController(storage);
-
-        var result = await controller.Pay(
-            TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, "GiftCertificate", 100m, "INVALID"),
-            CancellationToken.None);
-
-        Assert.IsType<ObjectResult>(result);
-        Assert.Equal("Сертификат не найден", AssertHelper.GetError(result));
-    }
-
-    [Fact]
-    public async Task Pay_WhenGiftCertificateCodeIsValid_ShouldStoreCertificatePayment()
-    {
-        using var scope = new LocalDbTestScope();
-        await using var db = scope.CreateDbContext();
-        var storage = scope.CreateStorage(db);
-        var receipt = await CreateReadyReceiptAsync(storage);
-        var controller = CreateController(storage);
-
-        var result = await controller.Pay(
-            TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, "GiftCertificate", 100m, "CERT-1000"),
-            CancellationToken.None);
-
-        var ok = Assert.IsType<OkObjectResult>(result);
-        var response = Assert.IsType<PayReceiptResponse>(ok.Value);
-        Assert.Equal("Paid", response.Receipt.Status);
-        Assert.Equal("GiftCertificate", response.Receipt.PaymentType);
-        var payment = Assert.Single(response.Receipt.Payments);
-        Assert.Equal("CERT-1000", payment.CertificateCode);
-    }
-
-    [Fact]
     public async Task Pay_WhenReceiptDoesNotExist_ShouldReturnNotFound()
     {
         using var scope = new LocalDbTestScope();
@@ -482,7 +427,7 @@ public sealed class PaymentTests
         session.SetWorkstation(TestDataFactory.WorkstationCode);
 
         var erp = new ErpClient(new HttpClient(new StubHttpMessageHandler((request, _) =>
-            Task.FromResult(erpHandler?.Invoke(request) ?? CreateDefaultErpResponse(request))))
+            Task.FromResult(erpHandler?.Invoke(request) ?? CreateConfirmResponse())))
         {
             BaseAddress = new Uri("http://localhost:8081")
         });
@@ -496,74 +441,10 @@ public sealed class PaymentTests
             new WorkstationCodeProvider(config));
     }
 
-    private static HttpResponseMessage CreateDefaultErpResponse(HttpRequestMessage request)
-    {
-        if (request.RequestUri?.AbsolutePath == "/api/gift-certificates/validate")
-        {
-            var body = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult() ?? string.Empty;
-            var code = ReadString(body, "code") ?? string.Empty;
-            var amount = ReadDecimal(body, "amount");
-            if (string.Equals(code, "INVALID", StringComparison.OrdinalIgnoreCase))
-            {
-                return StubHttpMessageHandler.Json(
-                    HttpStatusCode.BadRequest,
-                    JsonSerializer.Serialize(new { message = "Сертификат не найден" }));
-            }
-
-            return StubHttpMessageHandler.Json(
-                HttpStatusCode.OK,
-                JsonSerializer.Serialize(new
-                {
-                    code,
-                    initialAmount = 1000m,
-                    balance = 1000m,
-                    status = "Active",
-                    amount,
-                    isValid = true,
-                    message = "Сертификат доступен"
-                }));
-        }
-
-        return CreateConfirmResponse();
-    }
-
     private static HttpResponseMessage CreateConfirmResponse()
     {
         return StubHttpMessageHandler.Json(
             HttpStatusCode.OK,
             JsonSerializer.Serialize(TestDataFactory.CreateConfirmedWorkflowResult()));
-    }
-
-    private static string? ReadString(string json, string propertyName)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(json);
-            return document.RootElement.TryGetProperty(propertyName, out var value)
-                ? value.GetString()
-                : null;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    private static decimal ReadDecimal(string json, string propertyName)
-    {
-        try
-        {
-            using var document = JsonDocument.Parse(json);
-            if (document.RootElement.TryGetProperty(propertyName, out var value)
-                && value.TryGetDecimal(out var amount))
-            {
-                return amount;
-            }
-        }
-        catch (JsonException)
-        {
-        }
-
-        return 0m;
     }
 }

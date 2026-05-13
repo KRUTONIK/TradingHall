@@ -1,4 +1,3 @@
-using LoyaltyDesktop.Core;
 
 namespace TradingHallTests.LoyaltyDesktopTests.UnitTests;
 

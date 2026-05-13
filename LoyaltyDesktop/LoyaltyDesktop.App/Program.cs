@@ -1,6 +1,3 @@
-using LoyaltyDesktop.App.Adapters;
-using LoyaltyDesktop.App.Forms;
-using LoyaltyDesktop.Core;
 using Microsoft.Extensions.Configuration;
 
 namespace LoyaltyDesktop.App;
