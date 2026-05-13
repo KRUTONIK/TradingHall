@@ -39,7 +39,8 @@ public sealed record CashItemRequest(
 public sealed record PayReceiptRequest(
     string LocalReceiptId,
     string PaymentType,
-    decimal Amount);
+    decimal Amount,
+    string? CertificateCode = null);
 
 public sealed record ConfirmPaidRequest(string LocalReceiptId);
 
@@ -78,7 +79,14 @@ public sealed record ErpReceiptWorkflowRequest(
     decimal? FinalAmount = null,
     DateTime? PaidAt = null,
     string? CashierLogin = null,
-    string? CashierName = null);
+    string? CashierName = null,
+    IReadOnlyCollection<ErpReceiptPaymentRequest>? Payments = null);
+
+public sealed record ErpReceiptPaymentRequest(
+    string PaymentType,
+    decimal Amount,
+    DateTime PaidAt,
+    string? CertificateCode = null);
 
 public sealed record ErpRollbackReceiptRequest(int ReceiptId, string WorkstationCode, string Reason, string? CorrelationId = null);
 
@@ -156,8 +164,30 @@ public sealed record LocalReceiptPaymentDto(
     int Id,
     string LocalReceiptId,
     string PaymentType,
+    string? CertificateCode,
     decimal Amount,
     DateTime PaidAt);
+
+public sealed record GiftCertificateDto(
+    int Id,
+    string Code,
+    decimal InitialAmount,
+    decimal Balance,
+    string Status,
+    DateTime CreatedAt,
+    DateTime? UsedAt,
+    string? LastReceiptId);
+
+public sealed record ValidateGiftCertificateRequest(string Code, decimal Amount);
+
+public sealed record ValidateGiftCertificateResponse(
+    string Code,
+    decimal InitialAmount,
+    decimal Balance,
+    string Status,
+    decimal Amount,
+    bool IsValid,
+    string Message);
 
 public sealed record LocalReceiptHistoryItem(
     string LocalReceiptId,

@@ -14,6 +14,12 @@ public sealed class MainForm : Form
 
     private LocalReceiptDto? _currentReceipt;
     private ShiftDto? _currentShift;
+    private static readonly TimeSpan ReceiptPollingInterval = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan ReceiptPollingTimeout = TimeSpan.FromSeconds(75);
+    private CancellationTokenSource? _receiptPollingCts;
+    private Task? _receiptPollingTask;
+    private string? _pollingReceiptId;
+    private bool _calculationResultDialogOpen;
 
     private readonly Label _connectionLabel = new();
     private readonly Label _cashierLabel = new();
@@ -73,6 +79,7 @@ public sealed class MainForm : Form
 
         BuildLayout();
         Shown += async (_, _) => await TryAsync(InitializeAsync);
+        FormClosing += (_, _) => StopReceiptPolling("форма закрывается");
     }
 
     private void BuildLayout()
@@ -284,8 +291,11 @@ public sealed class MainForm : Form
 
         _calculateButton = ActionButton("Рассчитать", CalculateAsync);
         panel.Controls.Add(_calculateButton);
-        _refreshReceiptStatusButton = ActionButton("Обновить чек", RefreshCurrentReceiptStatusAsync);
-        panel.Controls.Add(_refreshReceiptStatusButton);
+        if (_login.IsAdmin)
+        {
+            _refreshReceiptStatusButton = ActionButton("Обновить чек", RefreshCurrentReceiptStatusAsync);
+            panel.Controls.Add(_refreshReceiptStatusButton);
+        }
         _payButton = ActionButton("Оплатить", PayAsync);
         panel.Controls.Add(_payButton);
         _cancelReceiptButton = ActionButton("Отмена чека", CancelReceiptAsync);
@@ -310,8 +320,19 @@ public sealed class MainForm : Form
 
         _historyGrid.Dock = DockStyle.Fill;
         _historyGrid.ReadOnly = true;
-        _historyGrid.AutoGenerateColumns = true;
+        _historyGrid.AutoGenerateColumns = false;
         _historyGrid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        _historyGrid.Columns.AddRange([
+            new DataGridViewTextBoxColumn { HeaderText = "LocalReceiptId", DataPropertyName = nameof(ReceiptHistoryItemDto.LocalReceiptId), Width = 190 },
+            new DataGridViewTextBoxColumn { HeaderText = "ErpReceiptId", DataPropertyName = nameof(ReceiptHistoryItemDto.ErpReceiptId), Width = 95 },
+            new DataGridViewTextBoxColumn { HeaderText = "Status", DataPropertyName = nameof(ReceiptHistoryItemDto.Status), Width = 120 },
+            new DataGridViewTextBoxColumn { HeaderText = "InitialAmount", DataPropertyName = nameof(ReceiptHistoryItemDto.InitialAmount), Width = 105, DefaultCellStyle = new DataGridViewCellStyle { Format = "N2" } },
+            new DataGridViewTextBoxColumn { HeaderText = "FinalAmount", DataPropertyName = nameof(ReceiptHistoryItemDto.FinalAmount), Width = 105, DefaultCellStyle = new DataGridViewCellStyle { Format = "N2" } },
+            new DataGridViewTextBoxColumn { HeaderText = "PaidAmount", DataPropertyName = nameof(ReceiptHistoryItemDto.PaidAmount), Width = 105, DefaultCellStyle = new DataGridViewCellStyle { Format = "N2" } },
+            new DataGridViewTextBoxColumn { HeaderText = "PaymentType", DataPropertyName = nameof(ReceiptHistoryItemDto.PaymentType), Width = 110 },
+            new DataGridViewTextBoxColumn { HeaderText = "CreatedAt", DataPropertyName = nameof(ReceiptHistoryItemDto.CreatedAt), Width = 150, DefaultCellStyle = new DataGridViewCellStyle { Format = "dd.MM.yyyy HH:mm:ss" } },
+            new DataGridViewTextBoxColumn { HeaderText = "UpdatedAt", DataPropertyName = nameof(ReceiptHistoryItemDto.UpdatedAt), AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, DefaultCellStyle = new DataGridViewCellStyle { Format = "dd.MM.yyyy HH:mm:ss" } }
+        ]);
         _historyGrid.CellDoubleClick += async (_, _) => await TryAsync(OpenSelectedHistoryReceiptAsync);
 
         panel.Controls.Add(_historyGrid);
@@ -616,64 +637,32 @@ public sealed class MainForm : Form
             $"erpStatus={response.Status}, localStatus={_currentReceipt.Status}, erpReceiptId={_currentReceipt.ErpReceiptId}");
         RefreshReceiptView();
 
-        if (!IsReadyForPayment(_currentReceipt))
+        if (IsReceiptStillWaiting(_currentReceipt.Status) || IsReceiptStillWaiting(response.Status))
         {
-            SetStatus("Ожидаем обработку лояльности");
-            _currentReceipt = await WaitForReadyReceiptAsync(_currentReceipt.LocalReceiptId);
+            SetStatus("Чек отправлен в ERP, ждём обработку лояльности");
+            StartReceiptPolling(_currentReceipt.LocalReceiptId);
+            return;
+        }
+
+        if (IsFailedReceiptStatus(_currentReceipt.Status))
+        {
+            ShowReceiptCalculationError(_currentReceipt, "Расчёт чека");
+            return;
+        }
+
+        if (IsReadyForPayment(_currentReceipt))
+        {
+            SetStatus("Чек готов к оплате");
             _lastDiscountAmount = CalculateDiscount(_currentReceipt);
-            LogClientInfo($"Polling расчёта: localReceiptId={_currentReceipt.LocalReceiptId}, status={_currentReceipt.Status}");
-            RefreshReceiptView();
-        }
-
-        if (_currentReceipt.Status == "Failed")
-        {
-            MessageBox.Show(
-                string.IsNullOrWhiteSpace(_currentReceipt.LastSyncError)
-                    ? "Не удалось получить обновлённый чек из ERP"
-                    : _currentReceipt.LastSyncError,
-                "Расчёт чека",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning);
-            SetStatus("Ошибка расчёта чека");
+            await ShowCalculationResultAndMaybePayAsync(_currentReceipt);
             return;
         }
 
-        if (!IsReadyForPayment(_currentReceipt))
-        {
-            MessageBox.Show(
-                "Чек отправлен в ERP, но лояльность ещё не обработала его. Попробуйте обновить статус позже.",
-                "Расчёт чека",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Information);
-            SetStatus("Ожидаем обработку лояльности");
-            return;
-        }
-
-        SetStatus("Чек готов к оплате");
-        _lastDiscountAmount = CalculateDiscount(_currentReceipt);
-
-        using var resultForm = new CalculationResultForm(_currentReceipt, BuildCalculationResult(_currentReceipt));
-        if (resultForm.ShowDialog(this) == DialogResult.OK && resultForm.StartPaymentRequested)
-        {
-            await PayAsync();
-        }
-    }
-
-    private async Task<LocalReceiptDto> WaitForReadyReceiptAsync(string localReceiptId)
-    {
-        LocalReceiptDto receipt = _currentReceipt!;
-
-        for (var attempt = 0; attempt < 5; attempt++)
-        {
-            await Task.Delay(1000);
-            receipt = await _api.Receipt.GetAsync(localReceiptId);
-            if (IsReadyForPayment(receipt) || receipt.Status == "Failed")
-            {
-                return receipt;
-            }
-        }
-
-        return receipt;
+        MessageBox.Show(
+            "Сервер пока не вернул рассчитанный чек. Попробуйте немного позже.",
+            "Расчёт чека",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information);
     }
 
     private async Task RefreshCurrentReceiptStatusAsync()
@@ -691,26 +680,22 @@ public sealed class MainForm : Form
 
         if (IsReadyForPayment(_currentReceipt))
         {
+            StopReceiptPolling("чек готов к оплате");
             SetStatus("Расчёт завершён, можно переходить к оплате");
-            using var resultForm = new CalculationResultForm(_currentReceipt, BuildCalculationResult(_currentReceipt));
-            if (resultForm.ShowDialog(this) == DialogResult.OK && resultForm.StartPaymentRequested)
-            {
-                await PayAsync();
-            }
-
+            await ShowCalculationResultAndMaybePayAsync(_currentReceipt);
             return;
         }
 
-        if (_currentReceipt.Status == "Failed")
+        if (IsFailedReceiptStatus(_currentReceipt.Status))
         {
-            MessageBox.Show(
-                string.IsNullOrWhiteSpace(_currentReceipt.LastSyncError)
-                    ? "Не удалось получить обновлённый чек"
-                    : _currentReceipt.LastSyncError,
-                "Статус чека",
-                MessageBoxButtons.OK,
-                MessageBoxIcon.Warning);
+            StopReceiptPolling("чек ушёл в ошибку");
+            ShowReceiptCalculationError(_currentReceipt, "Статус чека");
             return;
+        }
+
+        if (IsReceiptStillWaiting(_currentReceipt.Status))
+        {
+            StartReceiptPolling(_currentReceipt.LocalReceiptId);
         }
 
         MessageBox.Show(
@@ -719,6 +704,167 @@ public sealed class MainForm : Form
             MessageBoxButtons.OK,
             MessageBoxIcon.Information);
         SetStatus("Ожидаем обработку лояльности");
+    }
+
+    private void StartReceiptPolling(string localReceiptId)
+    {
+        if (_pollingReceiptId == localReceiptId && _receiptPollingTask is { IsCompleted: false })
+        {
+            return;
+        }
+
+        StopReceiptPolling("запущено новое ожидание");
+        _pollingReceiptId = localReceiptId;
+        _receiptPollingCts = new CancellationTokenSource();
+        _receiptPollingTask = PollReceiptStatusAsync(localReceiptId, _receiptPollingCts.Token);
+
+        LogClientInfo($"Запускаем ожидание ответа лояльности: localReceiptId={localReceiptId}");
+        SetStatus("Чек отправлен в ERP, ждём обработку лояльности");
+        RefreshReceiptView();
+    }
+
+    private void StopReceiptPolling(string reason)
+    {
+        var localReceiptId = _pollingReceiptId;
+        var hasPolling = _receiptPollingCts is not null || !string.IsNullOrWhiteSpace(localReceiptId);
+
+        if (_receiptPollingCts is not null && !_receiptPollingCts.IsCancellationRequested)
+        {
+            _receiptPollingCts.Cancel();
+        }
+
+        _receiptPollingCts?.Dispose();
+        _receiptPollingCts = null;
+        _receiptPollingTask = null;
+        _pollingReceiptId = null;
+
+        if (hasPolling)
+        {
+            LogClientInfo($"Ожидание остановлено: localReceiptId={localReceiptId ?? "-"}, reason={reason}");
+        }
+    }
+
+    private async Task PollReceiptStatusAsync(string localReceiptId, CancellationToken cancellationToken)
+    {
+        var startedAt = DateTime.UtcNow;
+
+        try
+        {
+            while (!cancellationToken.IsCancellationRequested)
+            {
+                if (DateTime.UtcNow - startedAt >= ReceiptPollingTimeout)
+                {
+                    LogClientInfo($"Ожидание завершилось по таймауту: localReceiptId={localReceiptId}");
+                    StopReceiptPolling("таймаут");
+                    MessageBox.Show(
+                        "Сервер пока не вернул рассчитанный чек. Попробуйте немного позже.",
+                        "Расчёт чека",
+                        MessageBoxButtons.OK,
+                        MessageBoxIcon.Information);
+                    SetStatus("Ожидание расчёта завершено по таймауту");
+                    return;
+                }
+
+                await Task.Delay(ReceiptPollingInterval, cancellationToken);
+
+                if (_currentReceipt?.LocalReceiptId != localReceiptId)
+                {
+                    StopReceiptPolling("чек закрыт или сменён");
+                    return;
+                }
+
+                LocalReceiptDto receipt;
+                try
+                {
+                    LogClientInfo($"Проверяем статус чека: localReceiptId={localReceiptId}, endpoint=/api/cash/receipts/{localReceiptId}");
+                    receipt = await _api.Receipt.GetAsync(localReceiptId, cancellationToken);
+                    LogClientInfo($"Получен статус чека: localReceiptId={localReceiptId}, Status={receipt.Status}");
+                }
+                catch (ApiException ex) when (!cancellationToken.IsCancellationRequested)
+                {
+                    LogClientError(ex);
+                    SetStatus("Ждём обработку лояльности, сервер временно не ответил");
+                    continue;
+                }
+
+                if (_currentReceipt?.LocalReceiptId != localReceiptId)
+                {
+                    StopReceiptPolling("чек закрыт или сменён");
+                    return;
+                }
+
+                _currentReceipt = receipt;
+                _lastDiscountAmount = CalculateDiscount(_currentReceipt);
+                _lastSpentBonuses = 0m;
+                _lastEarnedBonuses = 0m;
+                RefreshReceiptView();
+
+                if (IsReadyForPayment(receipt))
+                {
+                    LogClientInfo($"Чек готов к оплате, открываем итоги: localReceiptId={receipt.LocalReceiptId}, Status={receipt.Status}");
+                    StopReceiptPolling("чек готов к оплате");
+                    SetStatus("Расчёт завершён, можно переходить к оплате");
+                    await ShowCalculationResultAndMaybePayAsync(receipt);
+                    return;
+                }
+
+                if (IsFailedReceiptStatus(receipt.Status))
+                {
+                    StopReceiptPolling("чек ушёл в ошибку");
+                    ShowReceiptCalculationError(receipt, "Расчёт чека");
+                    return;
+                }
+
+                if (!IsReceiptStillWaiting(receipt.Status))
+                {
+                    StopReceiptPolling("получен финальный статус");
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+        catch (Exception ex)
+        {
+            LogClientError(ex);
+            StopReceiptPolling("ошибка ожидания");
+        }
+    }
+
+    private async Task ShowCalculationResultAndMaybePayAsync(LocalReceiptDto receipt)
+    {
+        if (_calculationResultDialogOpen)
+        {
+            return;
+        }
+
+        _calculationResultDialogOpen = true;
+        try
+        {
+            _currentReceipt = receipt;
+            using var resultForm = new CalculationResultForm(receipt, BuildCalculationResult(receipt));
+            if (resultForm.ShowDialog(this) == DialogResult.OK && resultForm.StartPaymentRequested)
+            {
+                await PayAsync();
+            }
+        }
+        finally
+        {
+            _calculationResultDialogOpen = false;
+        }
+    }
+
+    private void ShowReceiptCalculationError(LocalReceiptDto receipt, string title)
+    {
+        MessageBox.Show(
+            string.IsNullOrWhiteSpace(receipt.LastSyncError)
+                ? "Не удалось получить рассчитанный чек. Попробуйте повторить позже."
+                : receipt.LastSyncError,
+            title,
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning);
+        SetStatus("Ошибка расчёта чека");
     }
 
     private async Task PayAsync()
@@ -1003,7 +1149,22 @@ public sealed class MainForm : Form
 
     private static bool IsReadyForPayment(LocalReceiptDto? receipt)
     {
-        return receipt?.Status == "ReadyForPayment";
+        return IsReceiptReadyForPayment(receipt?.Status);
+    }
+
+    private static bool IsReceiptReadyForPayment(string? status)
+    {
+        return status is "ReadyForPayment" or "Calculated" or "LoyaltyCalculated" or "Ready";
+    }
+
+    private static bool IsReceiptStillWaiting(string? status)
+    {
+        return status is "WaitingForLoyalty" or "SentToErp" or "CalculationRequested" or "SyncPending" or "Processing";
+    }
+
+    private static bool IsFailedReceiptStatus(string? status)
+    {
+        return status is "Failed" or "Error" or "LoyaltyFailed";
     }
 
     private static CalculateReceiptResult BuildCalculationResult(LocalReceiptDto receipt)
@@ -1035,6 +1196,7 @@ public sealed class MainForm : Form
 
     private void ClearCurrentReceipt()
     {
+        StopReceiptPolling("чек закрыт или сменён");
         _currentReceipt = null;
         _lastDiscountAmount = 0m;
         _lastSpentBonuses = 0m;
@@ -1087,7 +1249,7 @@ public sealed class MainForm : Form
         var status = _currentReceipt?.Status;
         var hasReceipt = _currentReceipt is not null;
         var isDraft = status == "Draft";
-        var isReadyForPayment = status is "ReadyForPayment" or "PartiallyPaid";
+        var isReadyForPayment = IsReceiptReadyForPayment(status) || status == "PartiallyPaid";
         var isFinished = status is "Confirmed" or "Fiscalized" or "RolledBack" or "Cancelled" or "Synced" or "PaymentCancelled";
         var hasItems = _currentReceipt?.Items.Count > 0;
 

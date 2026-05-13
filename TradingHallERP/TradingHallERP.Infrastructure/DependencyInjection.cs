@@ -19,6 +19,7 @@ public static class DependencyInjection
         services.AddScoped<IErpDbContext>(sp => sp.GetRequiredService<ErpDbContext>());
         services.AddScoped<AuthService>();
         services.AddScoped<WorkstationService>();
+        services.AddScoped<GiftCertificateService>();
         services.AddScoped<SalesWorkflowService>();
 
         services.AddSingleton(new RabbitMqSettings

@@ -11,11 +11,22 @@ public sealed class PaymentApiClient
         _api = api;
     }
 
-    public Task<PayReceiptResponse> PayAsync(string localReceiptId, string paymentType, decimal amount, CancellationToken cancellationToken = default)
+    public Task<PayReceiptResponse> PayAsync(
+        string localReceiptId,
+        string paymentType,
+        decimal amount,
+        string? certificateCode = null,
+        CancellationToken cancellationToken = default)
     {
         return _api.PostAsync<PayReceiptResponse>(
             "/api/cash/pay",
-            new PayReceiptRequest { LocalReceiptId = localReceiptId, PaymentType = paymentType, Amount = amount },
+            new PayReceiptRequest
+            {
+                LocalReceiptId = localReceiptId,
+                PaymentType = paymentType,
+                Amount = amount,
+                CertificateCode = certificateCode
+            },
             cancellationToken);
     }
 }

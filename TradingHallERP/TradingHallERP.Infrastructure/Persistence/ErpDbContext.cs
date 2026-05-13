@@ -13,6 +13,7 @@ public sealed class ErpDbContext : DbContext, IErpDbContext
     public DbSet<Cashier> Cashiers => Set<Cashier>();
     public DbSet<Category> Categories => Set<Category>();
     public DbSet<Product> Products => Set<Product>();
+    public DbSet<GiftCertificate> GiftCertificates => Set<GiftCertificate>();
     public DbSet<Receipt> Receipts => Set<Receipt>();
     public DbSet<ReceiptItem> ReceiptItems => Set<ReceiptItem>();
     public DbSet<Workstation> Workstations => Set<Workstation>();
@@ -25,6 +26,7 @@ public sealed class ErpDbContext : DbContext, IErpDbContext
         modelBuilder.Entity<Cashier>().ToTable("cashiers");
         modelBuilder.Entity<Category>().ToTable("categories");
         modelBuilder.Entity<Product>().ToTable("products");
+        modelBuilder.Entity<GiftCertificate>().ToTable("gift_certificates");
         modelBuilder.Entity<Receipt>().ToTable("receipts");
         modelBuilder.Entity<ReceiptItem>().ToTable("receipt_items");
         modelBuilder.Entity<Workstation>().ToTable("workstations");
@@ -34,6 +36,7 @@ public sealed class ErpDbContext : DbContext, IErpDbContext
 
         modelBuilder.Entity<Cashier>().HasIndex(x => x.Login).IsUnique();
         modelBuilder.Entity<Product>().HasIndex(x => x.Name);
+        modelBuilder.Entity<GiftCertificate>().HasIndex(x => x.Code).IsUnique();
         modelBuilder.Entity<Workstation>().HasIndex(x => x.WorkstationCode).IsUnique();
         modelBuilder.Entity<InboxMessage>().HasIndex(x => x.MessageId).IsUnique();
         modelBuilder.Entity<ReceiptWorkflowState>().HasKey(x => x.ReceiptId);
@@ -47,6 +50,16 @@ public sealed class ErpDbContext : DbContext, IErpDbContext
             .Property(x => x.RequestedBonuses).HasPrecision(10, 2);
         modelBuilder.Entity<Product>()
             .Property(x => x.Price).HasPrecision(10, 2);
+        modelBuilder.Entity<GiftCertificate>()
+            .Property(x => x.Code).HasMaxLength(64);
+        modelBuilder.Entity<GiftCertificate>()
+            .Property(x => x.Status).HasMaxLength(32);
+        modelBuilder.Entity<GiftCertificate>()
+            .Property(x => x.LastReceiptId).HasMaxLength(100);
+        modelBuilder.Entity<GiftCertificate>()
+            .Property(x => x.InitialAmount).HasPrecision(10, 2);
+        modelBuilder.Entity<GiftCertificate>()
+            .Property(x => x.Balance).HasPrecision(10, 2);
         modelBuilder.Entity<ReceiptItem>()
             .Property(x => x.Price).HasPrecision(10, 2);
         modelBuilder.Entity<ReceiptItem>()

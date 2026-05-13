@@ -324,6 +324,45 @@ public sealed class SaleDraftTests
     }
 
     [Fact]
+    public async Task GetReceipt_WhenWaitingAndErpReturnsCalculated_ShouldReturnReadyForPayment()
+    {
+        using var scope = new LocalDbTestScope();
+        await using var db = scope.CreateDbContext();
+        var storage = scope.CreateStorage(db);
+        var receipt = await CreateDraftWithItemAsync(storage);
+        var controller = CreateController(
+            storage,
+            CreateLoggedSession(),
+            (request, cancellationToken) =>
+            {
+                if (request.RequestUri?.AbsolutePath == "/api/sales/1001")
+                {
+                    return JsonAsync(HttpStatusCode.OK, new
+                    {
+                        id = 1001,
+                        status = "Calculated",
+                        initialAmount = 100m,
+                        finalAmount = 90m,
+                        terminalInfoJson = (string?)null,
+                        couponPrintJson = (string?)null,
+                        updatedAt = DateTime.UtcNow
+                    });
+                }
+
+                return HandleErpAsync(request, cancellationToken);
+            });
+
+        await controller.CalculateDraft(receipt.LocalReceiptId, CancellationToken.None);
+
+        var result = await controller.GetReceipt(receipt.LocalReceiptId, CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        var updated = Assert.IsType<LocalReceipt>(ok.Value);
+        Assert.Equal("ReadyForPayment", updated.Status);
+        Assert.Equal(90m, updated.FinalAmount);
+    }
+
+    [Fact]
     public async Task CalculateDraft_WhenReceiptIsEmpty_ShouldReturnError()
     {
         using var scope = new LocalDbTestScope();

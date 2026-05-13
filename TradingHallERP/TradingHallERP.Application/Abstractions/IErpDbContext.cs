@@ -8,6 +8,7 @@ public interface IErpDbContext
     DbSet<Cashier> Cashiers { get; }
     DbSet<Category> Categories { get; }
     DbSet<Product> Products { get; }
+    DbSet<GiftCertificate> GiftCertificates { get; }
     DbSet<Receipt> Receipts { get; }
     DbSet<ReceiptItem> ReceiptItems { get; }
     DbSet<Workstation> Workstations { get; }

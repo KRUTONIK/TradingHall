@@ -12,7 +12,7 @@ public sealed class CalculationResultForm : Form
         MaximizeBox = false;
         MinimizeBox = false;
         Width = 480;
-        Height = 430;
+        Height = 350;
 
         BuildLayout(receipt, result);
     }
@@ -40,8 +40,6 @@ public sealed class CalculationResultForm : Form
 
         AddRow(panel, "Сумма до скидок:", receipt.InitialAmount.ToString("0.00"));
         AddRow(panel, "Скидка:", discountAmount.ToString("0.00"));
-        AddRow(panel, "Бонусы списаны:", result.SpentBonuses.ToString("0.00"));
-        AddRow(panel, "Бонусы начислятся:", result.EarnedBonuses.ToString("0.00"));
         AddRow(panel, "Итоговая сумма:", receipt.FinalAmount.ToString("0.00"), true);
         AddRow(panel, "Статус:", TranslateReceiptStatus(receipt.Status));
         AddRow(panel, "Сообщение:", message);
