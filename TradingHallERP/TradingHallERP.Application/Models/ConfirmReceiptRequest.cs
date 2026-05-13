@@ -10,4 +10,11 @@ public sealed record ConfirmReceiptRequest(
     decimal? FinalAmount = null,
     DateTime? PaidAt = null,
     string? CashierLogin = null,
-    string? CashierName = null);
+    string? CashierName = null,
+    IReadOnlyCollection<ConfirmReceiptPaymentDto>? Payments = null);
+
+public sealed record ConfirmReceiptPaymentDto(
+    string PaymentType,
+    decimal Amount,
+    DateTime PaidAt,
+    string? CertificateCode = null);

@@ -79,6 +79,12 @@ public interface ILocalCashDeskStorage
     Task<LocalReceipt?> GetReceiptAsync(string? localReceiptId, int? erpReceiptId, CancellationToken cancellationToken);
     Task<IReadOnlyCollection<LocalReceiptPaymentDto>> GetReceiptPaymentsAsync(string localReceiptId, CancellationToken cancellationToken);
     Task<LocalReceipt> UpdateReceiptPaymentAsync(string localReceiptId, string paymentType, decimal amount, CancellationToken cancellationToken);
+    Task<LocalReceipt> UpdateReceiptPaymentAsync(
+        string localReceiptId,
+        string paymentType,
+        decimal amount,
+        string? certificateCode,
+        CancellationToken cancellationToken);
     Task<LocalReceipt> CancelReceiptAsync(string localReceiptId, CancellationToken cancellationToken);
     Task<LocalReceipt> MarkReceiptConfirmedAsync(string localReceiptId, CancellationToken cancellationToken);
     Task<LocalReceipt> MarkReceiptRolledBackAsync(string localReceiptId, CancellationToken cancellationToken);

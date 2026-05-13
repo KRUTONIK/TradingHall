@@ -151,6 +151,19 @@ public sealed class ErpClient
         return await ReadResponseAsync<WorkflowResult>(response, "Не получилось получить ответ от ERP", cancellationToken);
     }
 
+    public async Task<ValidateGiftCertificateResponse> ValidateGiftCertificateAsync(
+        ValidateGiftCertificateRequest payload,
+        string token,
+        CancellationToken cancellationToken)
+    {
+        using var request = CreatePostRequest("/api/gift-certificates/validate", payload, token);
+        using var response = await SendAsync(request, "Не удалось проверить сертификат в ERP", cancellationToken);
+        return await ReadResponseAsync<ValidateGiftCertificateResponse>(
+            response,
+            "Не удалось проверить сертификат в ERP",
+            cancellationToken);
+    }
+
     public async Task<bool> PingAsync(CancellationToken cancellationToken)
     {
         try

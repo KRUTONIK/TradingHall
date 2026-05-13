@@ -666,15 +666,26 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
                 x.Id,
                 x.LocalReceiptId,
                 x.PaymentType,
+                x.CertificateCode,
                 x.Amount,
                 x.PaidAt))
             .ToListAsync(cancellationToken);
+    }
+
+    public Task<LocalReceipt> UpdateReceiptPaymentAsync(
+        string localReceiptId,
+        string paymentType,
+        decimal amount,
+        CancellationToken cancellationToken)
+    {
+        return UpdateReceiptPaymentAsync(localReceiptId, paymentType, amount, null, cancellationToken);
     }
 
     public async Task<LocalReceipt> UpdateReceiptPaymentAsync(
         string localReceiptId,
         string paymentType,
         decimal amount,
+        string? certificateCode,
         CancellationToken cancellationToken)
     {
         var receipt = await GetRequiredReceiptEntityAsync(localReceiptId, cancellationToken);
@@ -704,6 +715,7 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
         {
             LocalReceiptId = receipt.LocalReceiptId,
             PaymentType = paymentType,
+            CertificateCode = string.IsNullOrWhiteSpace(certificateCode) ? null : certificateCode.Trim(),
             Amount = amount,
             PaidAt = DateTime.UtcNow
         });
@@ -1456,6 +1468,7 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
             entity.Id,
             entity.LocalReceiptId,
             entity.PaymentType,
+            entity.CertificateCode,
             entity.Amount,
             entity.PaidAt);
     }

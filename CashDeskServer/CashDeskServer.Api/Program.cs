@@ -205,6 +205,7 @@ static async Task EnsureLocalReceiptPaymentsTableAsync(CashDeskLocalDbContext db
             Id INTEGER NOT NULL CONSTRAINT PK_local_receipt_payments PRIMARY KEY AUTOINCREMENT,
             LocalReceiptId TEXT NOT NULL,
             PaymentType TEXT NOT NULL,
+            CertificateCode TEXT NULL,
             Amount TEXT NOT NULL,
             PaidAt TEXT NOT NULL,
             CONSTRAINT FK_local_receipt_payments_local_receipts_LocalReceiptId
@@ -216,6 +217,13 @@ static async Task EnsureLocalReceiptPaymentsTableAsync(CashDeskLocalDbContext db
         CREATE INDEX IF NOT EXISTS IX_local_receipt_payments_LocalReceiptId
         ON local_receipt_payments (LocalReceiptId);
         """);
+
+    var columns = await GetTableColumnsAsync(db, "local_receipt_payments");
+    await AddColumnIfMissingAsync(
+        db,
+        columns,
+        "CertificateCode",
+        "ALTER TABLE local_receipt_payments ADD COLUMN CertificateCode TEXT NULL");
 }
 
 static async Task EnsureLocalInvoicesTableAsync(CashDeskLocalDbContext db)

@@ -21,17 +21,21 @@ public sealed class SalesWorkflowService
     private readonly IErpDbContext _dbContext;
     private readonly IMessagePublisher _messagePublisher;
     private readonly IRequestCoordinator _requestCoordinator;
+    private readonly GiftCertificateService _giftCertificateService;
     private readonly ILogger<SalesWorkflowService> _logger;
 
     public SalesWorkflowService(
         IErpDbContext dbContext,
         IMessagePublisher messagePublisher,
         IRequestCoordinator requestCoordinator,
-        ILogger<SalesWorkflowService>? logger = null)
+        ILogger<SalesWorkflowService>? logger = null,
+        GiftCertificateService? giftCertificateService = null)
     {
         _dbContext = dbContext;
         _messagePublisher = messagePublisher;
         _requestCoordinator = requestCoordinator;
+        _giftCertificateService = giftCertificateService
+            ?? new GiftCertificateService(dbContext, NullLogger<GiftCertificateService>.Instance);
         _logger = logger ?? NullLogger<SalesWorkflowService>.Instance;
     }
 
@@ -357,6 +361,8 @@ public sealed class SalesWorkflowService
             throw new NotFoundException("receipt_not_found", "Чек не найден.");
         }
 
+        await ValidateGiftCertificatePaymentsAsync(request, cancellationToken);
+
         _logger.LogInformation(
             "Получено подтверждение оплаты: receiptId={ReceiptId}, localReceiptId={LocalReceiptId}, correlationId={CorrelationId}, workstationCode={WorkstationCode}, paymentType={PaymentType}, paidAmount={PaidAmount}, finalAmount={FinalAmount}, cashierLogin={CashierLogin}",
             request.ReceiptId,
@@ -393,7 +399,13 @@ public sealed class SalesWorkflowService
 
         try
         {
-            return await _requestCoordinator.WaitAsync<WorkflowResult>(correlationId, TimeSpan.FromSeconds(15), cancellationToken);
+            var result = await _requestCoordinator.WaitAsync<WorkflowResult>(correlationId, TimeSpan.FromSeconds(15), cancellationToken);
+            if (string.Equals(result.Status, "Confirmed", StringComparison.OrdinalIgnoreCase))
+            {
+                await RedeemGiftCertificatePaymentsAsync(request, receipt.Id, cancellationToken);
+            }
+
+            return result;
         }
         catch (TimeoutException)
         {
@@ -406,6 +418,64 @@ public sealed class SalesWorkflowService
 
             throw new IntegrationException("loyalty_timeout", "Подтверждение не завершилось вовремя.", 504);
         }
+    }
+
+    private async Task ValidateGiftCertificatePaymentsAsync(
+        ConfirmReceiptRequest request,
+        CancellationToken cancellationToken)
+    {
+        var certificatePayments = GetGiftCertificatePayments(request).ToList();
+        if (certificatePayments.Count == 0)
+        {
+            if (string.Equals(request.PaymentType, "GiftCertificate", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new ValidationExceptionEx("Для оплаты сертификатом передайте код сертификата");
+            }
+
+            return;
+        }
+
+        if (certificatePayments.Any(x => string.IsNullOrWhiteSpace(x.CertificateCode)))
+        {
+            throw new ValidationExceptionEx("Введите код сертификата");
+        }
+
+        foreach (var payment in GroupGiftCertificatePayments(certificatePayments))
+        {
+            await _giftCertificateService.ValidateAsync(
+                new ValidateGiftCertificateRequest(payment.CertificateCode, payment.Amount),
+                cancellationToken);
+        }
+    }
+
+    private async Task RedeemGiftCertificatePaymentsAsync(
+        ConfirmReceiptRequest request,
+        int receiptId,
+        CancellationToken cancellationToken)
+    {
+        foreach (var payment in GroupGiftCertificatePayments(GetGiftCertificatePayments(request)))
+        {
+            await _giftCertificateService.RedeemAsync(
+                new RedeemGiftCertificateRequest(
+                    payment.CertificateCode,
+                    payment.Amount,
+                    string.IsNullOrWhiteSpace(request.LocalReceiptId) ? receiptId.ToString() : request.LocalReceiptId),
+                cancellationToken);
+        }
+    }
+
+    private static IEnumerable<ConfirmReceiptPaymentDto> GetGiftCertificatePayments(ConfirmReceiptRequest request)
+    {
+        return request.Payments?.Where(x =>
+            string.Equals(x.PaymentType, "GiftCertificate", StringComparison.OrdinalIgnoreCase)) ?? [];
+    }
+
+    private static IEnumerable<(string CertificateCode, decimal Amount)> GroupGiftCertificatePayments(
+        IEnumerable<ConfirmReceiptPaymentDto> payments)
+    {
+        return payments
+            .GroupBy(x => x.CertificateCode!.Trim(), StringComparer.OrdinalIgnoreCase)
+            .Select(x => (CertificateCode: x.Key, Amount: x.Sum(payment => payment.Amount)));
     }
 
     public async Task<WorkflowResult> RollbackAsync(RollbackReceiptRequest request, CancellationToken cancellationToken)

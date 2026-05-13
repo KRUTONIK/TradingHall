@@ -561,20 +561,59 @@ public sealed class CashController : ControllerBase
             return BadRequest(new { error = "Неподдерживаемый тип оплаты" });
         }
 
+        var certificateCode = string.IsNullOrWhiteSpace(request.CertificateCode)
+            ? null
+            : request.CertificateCode.Trim();
+        if (paymentType == "GiftCertificate" && string.IsNullOrWhiteSpace(certificateCode))
+        {
+            return BadRequest(new { error = "Введите код сертификата" });
+        }
+
         try
         {
+            if (paymentType == "GiftCertificate")
+            {
+                var validation = await _erpClient.ValidateGiftCertificateAsync(
+                    new ValidateGiftCertificateRequest(certificateCode!, request.Amount),
+                    _sessionState.CashierToken!,
+                    cancellationToken);
+
+                _logger.LogInformation(
+                    "Сертификат проверен: localReceiptId={LocalReceiptId}, certificateCode={CertificateCode}, amount={Amount}, balance={Balance}, status={Status}",
+                    request.LocalReceiptId,
+                    validation.Code,
+                    request.Amount,
+                    validation.Balance,
+                    validation.Status);
+
+                if (!validation.IsValid)
+                {
+                    return BadRequest(new { error = validation.Message });
+                }
+            }
+
             var receipt = await _storage.UpdateReceiptPaymentAsync(
                 request.LocalReceiptId,
                 paymentType,
                 request.Amount,
+                certificateCode,
                 cancellationToken);
+
+            if (paymentType == "GiftCertificate")
+            {
+                _logger.LogInformation(
+                    "Сертификат применён к оплате: localReceiptId={LocalReceiptId}, certificateCode={CertificateCode}, amount={Amount}",
+                    receipt.LocalReceiptId,
+                    certificateCode,
+                    request.Amount);
+            }
 
             await _operationLogger.LogAsync(
                 "PaymentAccepted",
                 "Оплата принята",
                 receipt.ShiftId,
                 receipt.LocalReceiptId,
-                new { paymentType, request.Amount },
+                new { paymentType, request.Amount, certificateCode },
                 cancellationToken);
 
             return Ok(new PayReceiptResponse(receipt, GetPaymentMessage(paymentType)));
@@ -586,6 +625,10 @@ public sealed class CashController : ControllerBase
         catch (InvalidOperationException ex)
         {
             return BadRequest(new { error = ex.Message });
+        }
+        catch (ExternalApiException ex)
+        {
+            return StatusCode(ex.StatusCode, new { error = ex.Message, details = ex.Details });
         }
     }
 
@@ -625,6 +668,7 @@ public sealed class CashController : ControllerBase
             return NotFound(new { error = "Чек не найден" });
         }
 
+        receipt = await TryRefreshReceiptFromErpAsync(receipt, cancellationToken);
         return Ok(receipt);
     }
 
@@ -876,6 +920,15 @@ public sealed class CashController : ControllerBase
             .OrderByDescending(x => x.PaidAt)
             .FirstOrDefault()
             ?.PaidAt;
+        var payments = receipt.Payments
+            .OrderBy(x => x.PaidAt)
+            .ThenBy(x => x.Id)
+            .Select(x => new ErpReceiptPaymentRequest(
+                x.PaymentType,
+                x.Amount,
+                x.PaidAt,
+                x.CertificateCode))
+            .ToList();
 
         var payload = new ErpReceiptWorkflowRequest(
             receipt.ErpReceiptId,
@@ -887,7 +940,8 @@ public sealed class CashController : ControllerBase
             receipt.FinalAmount,
             paidAt ?? DateTime.UtcNow,
             receipt.CashierLogin,
-            receipt.CashierName);
+            receipt.CashierName,
+            payments);
 
         try
         {
@@ -988,12 +1042,23 @@ public sealed class CashController : ControllerBase
 
         try
         {
+            _logger.LogInformation(
+                "Проверяем статус чека в ERP для локального GET: localReceiptId={LocalReceiptId}, erpReceiptId={ErpReceiptId}, localStatus={Status}",
+                receipt.LocalReceiptId,
+                receipt.ErpReceiptId,
+                receipt.Status);
+
             var erpReceipt = await _erpClient.GetReceiptStatusAsync(
                 receipt.ErpReceiptId,
                 _sessionState.CashierToken!,
                 cancellationToken);
             if (erpReceipt is null || !IsReadyReceiptStatus(erpReceipt.Status))
             {
+                _logger.LogInformation(
+                    "ERP пока не вернула финальный статус чека: localReceiptId={LocalReceiptId}, erpReceiptId={ErpReceiptId}, erpStatus={ErpStatus}",
+                    receipt.LocalReceiptId,
+                    receipt.ErpReceiptId,
+                    erpReceipt?.Status ?? "-");
                 return receipt;
             }
 

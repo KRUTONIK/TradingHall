@@ -9,6 +9,8 @@ public sealed class PaymentForm : Form
     private readonly CashDeskApiClient _api;
     private readonly NumericUpDown _amountBox = new();
     private readonly ComboBox _paymentTypeBox = new();
+    private readonly Label _certificateCodeLabel = new();
+    private readonly TextBox _certificateCodeBox = new();
     private readonly DataGridView _paymentsGrid = new();
     private readonly Label _lblTotalAmountValue = new();
     private readonly Label _lblPaidAmountValue = new();
@@ -27,7 +29,7 @@ public sealed class PaymentForm : Form
         MaximizeBox = false;
         MinimizeBox = false;
         Width = 620;
-        Height = 520;
+        Height = 560;
 
         BuildLayout();
         RefreshPaymentView();
@@ -54,18 +56,20 @@ public sealed class PaymentForm : Form
             Padding = new Padding(14)
         };
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 105));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 95));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 125));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
 
         var totals = BuildSummaryPanel();
 
-        var paymentPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5 };
+        var paymentPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 2 };
         paymentPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 90));
         paymentPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
         paymentPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 115));
         paymentPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
         paymentPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        paymentPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+        paymentPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
 
         _amountBox.DecimalPlaces = 2;
         _amountBox.Maximum = 1_000_000;
@@ -76,6 +80,13 @@ public sealed class PaymentForm : Form
         _paymentTypeBox.Items.AddRange(["Cash", "Card", "GiftCertificate"]);
         _paymentTypeBox.SelectedIndex = 0;
         _paymentTypeBox.Dock = DockStyle.Fill;
+        _paymentTypeBox.SelectedIndexChanged += (_, _) => UpdateCertificateCodeVisibility();
+
+        _certificateCodeLabel.Text = "Код сертификата";
+        _certificateCodeLabel.Dock = DockStyle.Fill;
+        _certificateCodeLabel.TextAlign = ContentAlignment.MiddleLeft;
+        _certificateCodeBox.Dock = DockStyle.Fill;
+        _certificateCodeBox.PlaceholderText = "CERT-1000";
 
         _addPaymentButton.Text = "Добавить оплату";
         _addPaymentButton.Dock = DockStyle.Fill;
@@ -87,6 +98,9 @@ public sealed class PaymentForm : Form
         paymentPanel.Controls.Add(new Label { Text = "Способ", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 2, 0);
         paymentPanel.Controls.Add(_paymentTypeBox, 3, 0);
         paymentPanel.Controls.Add(_addPaymentButton, 4, 0);
+        paymentPanel.Controls.Add(_certificateCodeLabel, 0, 1);
+        paymentPanel.Controls.Add(_certificateCodeBox, 1, 1);
+        paymentPanel.SetColumnSpan(_certificateCodeBox, 3);
 
         _paymentsGrid.Dock = DockStyle.Fill;
         _paymentsGrid.ReadOnly = true;
@@ -135,6 +149,7 @@ public sealed class PaymentForm : Form
         layout.Controls.Add(bottom, 0, 3);
 
         Controls.Add(layout);
+        UpdateCertificateCodeVisibility();
     }
 
     private TableLayoutPanel BuildSummaryPanel()
@@ -192,8 +207,24 @@ public sealed class PaymentForm : Form
         }
 
         var paymentType = _paymentTypeBox.SelectedItem?.ToString() ?? "Cash";
-        var response = await _api.Payment.PayAsync(UpdatedReceipt.LocalReceiptId, paymentType, _amountBox.Value);
+        var certificateCode = string.Equals(paymentType, "GiftCertificate", StringComparison.OrdinalIgnoreCase)
+            ? _certificateCodeBox.Text.Trim()
+            : null;
+
+        if (string.Equals(paymentType, "GiftCertificate", StringComparison.OrdinalIgnoreCase)
+            && string.IsNullOrWhiteSpace(certificateCode))
+        {
+            MessageBox.Show("Введите код сертификата", "Оплата", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        var response = await _api.Payment.PayAsync(
+            UpdatedReceipt.LocalReceiptId,
+            paymentType,
+            _amountBox.Value,
+            certificateCode);
         UpdatedReceipt = response.Receipt;
+        _certificateCodeBox.Clear();
         RefreshPaymentView();
         MessageBox.Show(response.Message, "Оплата", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
@@ -235,10 +266,25 @@ public sealed class PaymentForm : Form
 
         _paymentsGrid.DataSource = UpdatedReceipt.Payments
             .Select(x => new PaymentGridRow(
-                TranslatePaymentType(x.PaymentType),
+                FormatPaymentType(x),
                 x.Amount.ToString("N2"),
                 x.PaidAt.ToLocalTime().ToString("dd.MM.yyyy HH:mm:ss")))
             .ToList();
+    }
+
+    private void UpdateCertificateCodeVisibility()
+    {
+        var isGiftCertificate = string.Equals(
+            _paymentTypeBox.SelectedItem?.ToString(),
+            "GiftCertificate",
+            StringComparison.OrdinalIgnoreCase);
+
+        _certificateCodeLabel.Visible = isGiftCertificate;
+        _certificateCodeBox.Visible = isGiftCertificate;
+        if (!isGiftCertificate)
+        {
+            _certificateCodeBox.Clear();
+        }
     }
 
     private void UpdatePaymentSummary()
@@ -303,6 +349,17 @@ public sealed class PaymentForm : Form
             "Mixed" => "Смешанная оплата",
             _ => paymentType ?? "-"
         };
+    }
+
+    private static string FormatPaymentType(LocalReceiptPaymentDto payment)
+    {
+        if (string.Equals(payment.PaymentType, "GiftCertificate", StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(payment.CertificateCode))
+        {
+            return $"Сертификат {payment.CertificateCode}";
+        }
+
+        return TranslatePaymentType(payment.PaymentType);
     }
 
     private sealed record PaymentGridRow(string PaymentType, string Amount, string PaidAt);

@@ -98,6 +98,7 @@ public sealed class LocalReceiptPaymentDto
     public int Id { get; set; }
     public string LocalReceiptId { get; set; } = string.Empty;
     public string PaymentType { get; set; } = string.Empty;
+    public string? CertificateCode { get; set; }
     public decimal Amount { get; set; }
     public DateTime PaidAt { get; set; }
 }
@@ -193,6 +194,7 @@ public sealed class PayReceiptRequest
     public string LocalReceiptId { get; set; } = string.Empty;
     public string PaymentType { get; set; } = "Cash";
     public decimal Amount { get; set; }
+    public string? CertificateCode { get; set; }
 }
 
 public sealed class PayReceiptResponse
