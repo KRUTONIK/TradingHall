@@ -146,10 +146,6 @@ public sealed class LoyaltyWorkflowService
         state.UpdatedAt = DateTime.UtcNow;
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-        if (transaction is not null)
-        {
-            await transaction.CommitAsync(cancellationToken);
-        }
 
         var result = new CalculateReceiptResult(
             command.ReceiptId,
@@ -174,6 +170,11 @@ public sealed class LoyaltyWorkflowService
             command.WorkstationCode,
             JsonSerializer.Serialize(result),
             cancellationToken);
+
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
     }
 
     public async Task HandleConfirmAsync(string correlationId, ConfirmReceiptCommand command, CancellationToken cancellationToken)
@@ -195,9 +196,12 @@ public sealed class LoyaltyWorkflowService
             return;
         }
 
-        var state = await _dbContext.PurchaseProcessingStates.FirstAsync(x => x.PurchaseId == command.ReceiptId, cancellationToken);
         await ArchiveExpiredOffersAsync(DateTime.UtcNow, "system", "System", cancellationToken);
 
+        await using var transaction = await _dbContext.BeginTransactionAsync(cancellationToken);
+        using var balanceLock = await _balanceLock.AcquireAsync(purchase.CustomerId, cancellationToken);
+
+        var state = await _dbContext.PurchaseProcessingStates.FirstAsync(x => x.PurchaseId == command.ReceiptId, cancellationToken);
         if (state.Status == "Confirmed")
         {
             var existingCouponsToPrint = await GetPrintableCustomerCouponsAsync(purchase.CustomerId, cancellationToken);
@@ -215,18 +219,27 @@ public sealed class LoyaltyWorkflowService
                     existingCouponsToPrint.FirstOrDefault(),
                     existingCouponsToPrint)),
                 cancellationToken);
+
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
             return;
         }
 
         if (state.Status == "RolledBack")
         {
             await PublishFailureAsync(command.ReceiptId, correlationId, command.WorkstationCode, "purchase_rolled_back", "Нельзя подтвердить покупку, которая уже была отменена.", cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
             return;
         }
 
         var customer = await _dbContext.Customers.FirstAsync(x => x.Id == purchase.CustomerId, cancellationToken);
-        using var balanceLock = await _balanceLock.AcquireAsync(customer.Id, cancellationToken);
-        await using var transaction = await _dbContext.BeginTransactionAsync(cancellationToken);
 
         Offer? usedCoupon = null;
         if (purchase.CouponId.HasValue)
@@ -240,6 +253,11 @@ public sealed class LoyaltyWorkflowService
                 || usedCoupon.EndDate < DateTime.UtcNow)
             {
                 await PublishFailureAsync(command.ReceiptId, correlationId, command.WorkstationCode, "coupon_not_available", "Купон уже недействителен или не принадлежит покупателю.", cancellationToken);
+                if (transaction is not null)
+                {
+                    await transaction.CommitAsync(cancellationToken);
+                }
+
                 return;
             }
         }
@@ -247,6 +265,11 @@ public sealed class LoyaltyWorkflowService
         if (customer.BonusBalance < purchase.SpentBonuses)
         {
             await PublishFailureAsync(command.ReceiptId, correlationId, command.WorkstationCode, "not_enough_bonuses", "Недостаточно бонусов для подтверждения покупки.", cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
             return;
         }
 
@@ -299,10 +322,6 @@ public sealed class LoyaltyWorkflowService
         });
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-        if (transaction is not null)
-        {
-            await transaction.CommitAsync(cancellationToken);
-        }
 
         var couponsToPrint = await GetPrintableCustomerCouponsAsync(customer.Id, cancellationToken);
         var result = new WorkflowResult(
@@ -320,6 +339,11 @@ public sealed class LoyaltyWorkflowService
             command.WorkstationCode,
             JsonSerializer.Serialize(result),
             cancellationToken);
+
+        if (transaction is not null)
+        {
+            await transaction.CommitAsync(cancellationToken);
+        }
     }
 
     public async Task HandleRollbackAsync(string correlationId, RollbackReceiptCommand command, CancellationToken cancellationToken)
@@ -341,19 +365,24 @@ public sealed class LoyaltyWorkflowService
             return;
         }
 
+        await using var transaction = await _dbContext.BeginTransactionAsync(cancellationToken);
+        using var balanceLock = await _balanceLock.AcquireAsync(purchase.CustomerId, cancellationToken);
+
         var state = await _dbContext.PurchaseProcessingStates.FirstAsync(x => x.PurchaseId == command.ReceiptId, cancellationToken);
         if (state.Status == "RolledBack")
         {
             await PublishRollbackResultAsync(command, correlationId, "Покупка уже была отменена.", cancellationToken);
+            if (transaction is not null)
+            {
+                await transaction.CommitAsync(cancellationToken);
+            }
+
             return;
         }
-
-        await using var transaction = await _dbContext.BeginTransactionAsync(cancellationToken);
 
         if (state.Status == "Confirmed")
         {
             var customer = await _dbContext.Customers.FirstAsync(x => x.Id == purchase.CustomerId, cancellationToken);
-            using var balanceLock = await _balanceLock.AcquireAsync(customer.Id, cancellationToken);
 
             var balance = customer.BonusBalance;
             if (purchase.SpentBonuses > 0)
@@ -399,12 +428,12 @@ public sealed class LoyaltyWorkflowService
         });
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+        await PublishRollbackResultAsync(command, correlationId, "Покупка откатена.", cancellationToken);
+
         if (transaction is not null)
         {
             await transaction.CommitAsync(cancellationToken);
         }
-
-        await PublishRollbackResultAsync(command, correlationId, "Покупка откатена.", cancellationToken);
     }
 
     private async Task PublishRollbackResultAsync(RollbackReceiptCommand command, string correlationId, string message, CancellationToken cancellationToken)

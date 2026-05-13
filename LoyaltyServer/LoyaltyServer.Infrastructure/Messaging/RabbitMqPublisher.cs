@@ -39,6 +39,8 @@ public sealed class RabbitMqPublisher : IMessagePublisher
         properties.MessageId = Guid.NewGuid().ToString("N");
         properties.CorrelationId = correlationId;
         properties.Type = messageType;
+        properties.Persistent = true;
+        properties.DeliveryMode = 2;
         properties.Headers = new Dictionary<string, object>
         {
             ["message-id"] = properties.MessageId,

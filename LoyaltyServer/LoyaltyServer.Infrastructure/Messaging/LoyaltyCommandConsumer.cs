@@ -1,8 +1,8 @@
-using LoyaltyServer.Domain.Entities;
 using System.Text;
 using System.Text.Json;
 using LoyaltyServer.Application.Models;
 using LoyaltyServer.Application.Services;
+using LoyaltyServer.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -50,12 +50,25 @@ public sealed class LoyaltyCommandConsumer : BackgroundService
                 channel.ExchangeDeclare("erp.loyalty.commands", ExchangeType.Direct, durable: true);
                 channel.QueueDeclare(queueName, durable: true, exclusive: false, autoDelete: false);
                 channel.QueueBind(queueName, "erp.loyalty.commands", "loyalty.commands");
+                channel.BasicQos(prefetchSize: 0, prefetchCount: 1, global: false);
 
                 var consumer = new AsyncEventingBasicConsumer(channel);
                 consumer.Received += async (_, args) =>
                 {
-                    await HandleAsync(args, stoppingToken);
-                    channel.BasicAck(args.DeliveryTag, false);
+                    try
+                    {
+                        await HandleAsync(args, stoppingToken);
+                        channel.BasicAck(args.DeliveryTag, false);
+                    }
+                    catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                    {
+                        channel.BasicNack(args.DeliveryTag, false, requeue: true);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Failed to process Loyalty command. Message will be requeued.");
+                        channel.BasicNack(args.DeliveryTag, false, requeue: true);
+                    }
                 };
 
                 channel.BasicConsume(queueName, autoAck: false, consumer: consumer);
@@ -64,6 +77,10 @@ public sealed class LoyaltyCommandConsumer : BackgroundService
                 {
                     await Task.Delay(1000, stoppingToken);
                 }
+            }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
             }
             catch (Exception ex)
             {
@@ -82,35 +99,74 @@ public sealed class LoyaltyCommandConsumer : BackgroundService
 
         using var scope = _serviceScopeFactory.CreateScope();
         var dbContext = scope.ServiceProvider.GetRequiredService<Persistence.LoyaltyDbContext>();
-
-        if (await dbContext.InboxMessages.AnyAsync(x => x.MessageId == messageId, cancellationToken))
+        var inboxMessage = await UpsertProcessingInboxMessageAsync(dbContext, messageId, messageType, cancellationToken);
+        if (inboxMessage.Status == "Processed")
         {
             return;
         }
 
-        dbContext.InboxMessages.Add(new InboxMessage
+        try
         {
-            Id = Guid.NewGuid(),
-            MessageId = messageId,
-            MessageType = messageType,
-            ProcessedAt = DateTime.UtcNow
-        });
+            var workflowService = scope.ServiceProvider.GetRequiredService<LoyaltyWorkflowService>();
+
+            switch (messageType)
+            {
+                case "CalculateLoyaltyCommand":
+                    await workflowService.HandleCalculateAsync(correlationId, JsonSerializer.Deserialize<CalculateLoyaltyCommand>(json)!, cancellationToken);
+                    break;
+                case "ConfirmReceiptCommand":
+                    await workflowService.HandleConfirmAsync(correlationId, JsonSerializer.Deserialize<ConfirmReceiptCommand>(json)!, cancellationToken);
+                    break;
+                case "RollbackReceiptCommand":
+                    await workflowService.HandleRollbackAsync(correlationId, JsonSerializer.Deserialize<RollbackReceiptCommand>(json)!, cancellationToken);
+                    break;
+                default:
+                    throw new InvalidOperationException($"Unsupported Loyalty command type '{messageType}'.");
+            }
+
+            inboxMessage.Status = "Processed";
+            inboxMessage.ProcessedAt = DateTime.UtcNow;
+            inboxMessage.LastError = null;
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            inboxMessage.Status = "Failed";
+            inboxMessage.LastError = ex.Message;
+            await dbContext.SaveChangesAsync(cancellationToken);
+            throw;
+        }
+    }
+
+    private static async Task<InboxMessage> UpsertProcessingInboxMessageAsync(
+        Persistence.LoyaltyDbContext dbContext,
+        string messageId,
+        string messageType,
+        CancellationToken cancellationToken)
+    {
+        var inboxMessage = await dbContext.InboxMessages.FirstOrDefaultAsync(x => x.MessageId == messageId, cancellationToken);
+        if (inboxMessage is null)
+        {
+            inboxMessage = new InboxMessage
+            {
+                Id = Guid.NewGuid(),
+                MessageId = messageId,
+                MessageType = messageType,
+                Status = "Processing",
+                Attempts = 1,
+                ReceivedAt = DateTime.UtcNow
+            };
+            dbContext.InboxMessages.Add(inboxMessage);
+        }
+        else if (inboxMessage.Status != "Processed")
+        {
+            inboxMessage.Status = "Processing";
+            inboxMessage.MessageType = messageType;
+            inboxMessage.Attempts++;
+            inboxMessage.LastError = null;
+        }
 
         await dbContext.SaveChangesAsync(cancellationToken);
-
-        var workflowService = scope.ServiceProvider.GetRequiredService<LoyaltyWorkflowService>();
-
-        switch (messageType)
-        {
-            case "CalculateLoyaltyCommand":
-                await workflowService.HandleCalculateAsync(correlationId, JsonSerializer.Deserialize<CalculateLoyaltyCommand>(json)!, cancellationToken);
-                break;
-            case "ConfirmReceiptCommand":
-                await workflowService.HandleConfirmAsync(correlationId, JsonSerializer.Deserialize<ConfirmReceiptCommand>(json)!, cancellationToken);
-                break;
-            case "RollbackReceiptCommand":
-                await workflowService.HandleRollbackAsync(correlationId, JsonSerializer.Deserialize<RollbackReceiptCommand>(json)!, cancellationToken);
-                break;
-        }
+        return inboxMessage;
     }
 }

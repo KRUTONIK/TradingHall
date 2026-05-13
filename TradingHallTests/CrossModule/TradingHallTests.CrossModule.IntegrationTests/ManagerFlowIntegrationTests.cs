@@ -34,7 +34,7 @@ public sealed class ManagerFlowIntegrationTests
         await db.SaveChangesAsync();
 
         var offerService = new OfferService(db, sms);
-        var customerService = new CustomerService(db, sms, new InMemoryCustomerBalanceLock());
+        var customerService = new CustomerService(db, sms, new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
         var reportsService = new ReportsService(db);
 
         var offer = await offerService.CreateAsync(

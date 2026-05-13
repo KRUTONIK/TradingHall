@@ -29,7 +29,6 @@ partial class MainForm
     private TextBox textBoxWorkstation = null!;
     private Button buttonEnsureWorkstation = null!;
     private Label labelWorkstationStatus = null!;
-    private Button buttonCreateTestPurchase = null!;
 
     private TextBox textBoxOpsCustomerPhone = null!;
     private Button buttonOpsSearchCustomer = null!;
@@ -89,7 +88,6 @@ partial class MainForm
         textBoxWorkstation = new TextBox();
         buttonEnsureWorkstation = new Button();
         labelWorkstationStatus = new Label();
-        buttonCreateTestPurchase = new Button();
         textBoxOpsCustomerPhone = new TextBox();
         buttonOpsSearchCustomer = new Button();
         labelOpsCustomerInfo = new Label();
@@ -153,7 +151,6 @@ partial class MainForm
         tabPagePurchase.Controls.Add(new Label { Text = "Телефон клиента", Location = new Point(12, 16), AutoSize = true });
         textBoxPurchaseCustomerPhone.Location = new Point(12, 36); textBoxPurchaseCustomerPhone.Size = new Size(180, 23); tabPagePurchase.Controls.Add(textBoxPurchaseCustomerPhone);
         buttonSearchCustomer.Location = new Point(200, 35); buttonSearchCustomer.Size = new Size(130, 25); buttonSearchCustomer.Text = "Выбрать клиента"; buttonSearchCustomer.Click += buttonSearchCustomer_Click; tabPagePurchase.Controls.Add(buttonSearchCustomer);
-        buttonCreateTestPurchase.Location = new Point(340, 35); buttonCreateTestPurchase.Size = new Size(190, 25); buttonCreateTestPurchase.Text = "Создать тестовую покупку"; buttonCreateTestPurchase.Click += buttonCreateTestPurchase_Click; tabPagePurchase.Controls.Add(buttonCreateTestPurchase);
         tabPagePurchase.Controls.Add(new Label { Text = "Рабочее место", Location = new Point(885, 16), AutoSize = true });
         textBoxWorkstation.Location = new Point(885, 36); textBoxWorkstation.Size = new Size(110, 23); tabPagePurchase.Controls.Add(textBoxWorkstation);
         buttonEnsureWorkstation.Location = new Point(1005, 35); buttonEnsureWorkstation.Size = new Size(130, 25); buttonEnsureWorkstation.Text = "Переподключить"; buttonEnsureWorkstation.Click += buttonEnsureWorkstation_Click; tabPagePurchase.Controls.Add(buttonEnsureWorkstation);

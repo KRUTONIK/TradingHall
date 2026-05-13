@@ -13,6 +13,7 @@ public interface ILoyaltyDbContext
     DbSet<Cashier> Cashiers { get; }
     DbSet<PurchaseProcessingState> PurchaseProcessingStates { get; }
     DbSet<InboxMessage> InboxMessages { get; }
+    DbSet<OutboxMessage> OutboxMessages { get; }
     DbSet<AuditLog> AuditLogs { get; }
     DbSet<SmsChallenge> SmsChallenges { get; }
     DbSet<BonusOperation> BonusOperations { get; }

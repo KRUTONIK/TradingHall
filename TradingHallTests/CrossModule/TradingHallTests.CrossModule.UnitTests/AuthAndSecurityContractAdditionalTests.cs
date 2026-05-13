@@ -91,24 +91,6 @@ public sealed class AuthAndSecurityContractAdditionalTests
         Assert.Empty(db.SmsChallenges);
     }
 
-    private sealed class InvalidRoleTradingHallERP : ITradingHallErpClient
-    {
-        public Task<LoyaltyServer.Application.Models.EnsureWorkstationResponse> AttachWorkstationAsync(string workstationCode, string machineName, CancellationToken cancellationToken)
-        => Task.FromResult(new LoyaltyServer.Application.Models.EnsureWorkstationResponse(workstationCode, $"desktop.receipts.{workstationCode}", true));
-        public Task<CashierMirrorDto> CashierLoginAsync(string login, string password, CancellationToken cancellationToken) => Task.FromResult(new CashierMirrorDto(99, "Admin", "Admin"));
-        public Task<bool> PingAsync(CancellationToken cancellationToken) => Task.FromResult(true);
-    }
 
-    private sealed class ChangingRoleTradingHallERP : ITradingHallErpClient
-    {
-        public Task<LoyaltyServer.Application.Models.EnsureWorkstationResponse> AttachWorkstationAsync(string workstationCode, string machineName, CancellationToken cancellationToken)
-        => Task.FromResult(new LoyaltyServer.Application.Models.EnsureWorkstationResponse(workstationCode, $"desktop.receipts.{workstationCode}", true));
-        public Task<CashierMirrorDto> CashierLoginAsync(string login, string password, CancellationToken cancellationToken) => Task.FromResult(new CashierMirrorDto(7, "Manager Name", "Manager"));
-        public Task<bool> PingAsync(CancellationToken cancellationToken) => Task.FromResult(true);
-    }
 
-    private sealed class TestTokenService : ITokenService
-    {
-        public TokenResponse CreateToken(Dictionary<string, string> claims, string role) => new("token", DateTime.UtcNow.AddHours(1), role);
-    }
 }

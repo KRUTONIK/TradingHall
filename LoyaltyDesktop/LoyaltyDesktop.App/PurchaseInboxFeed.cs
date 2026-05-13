@@ -156,21 +156,4 @@ public sealed class RabbitMqPurchaseInboxFeed : IPurchaseInboxFeed
         }
         catch { }
     }
-
-    private sealed class IncomingPurchaseDto
-    {
-        public int ReceiptId { get; set; }
-        public string? DeviceCode { get; set; }
-        public string? WorkstationCode { get; set; }
-        public decimal InitialAmount { get; set; }
-        public List<IncomingPurchaseItemDto>? Items { get; set; }
-    }
-
-    private sealed class IncomingPurchaseItemDto
-    {
-        public int ProductId { get; set; }
-        public decimal Quantity { get; set; }
-        public decimal Price { get; set; }
-        public int? CategoryId { get; set; }
-    }
 }

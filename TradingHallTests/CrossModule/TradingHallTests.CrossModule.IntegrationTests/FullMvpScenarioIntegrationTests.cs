@@ -25,7 +25,7 @@ public sealed class FullMvpScenarioIntegrationTests
         var sms = new FakeLoyaltySmsService();
         var coordinator = new InMemoryRequestCoordinator();
         var loyaltyPublisher = new BridgeLoyaltyEventPublisher(erpDb, coordinator);
-        var loyaltyWorkflow = new LoyaltyWorkflowService(loyaltyDb, loyaltyPublisher, sms, new InMemoryCustomerBalanceLock());
+        var loyaltyWorkflow = new LoyaltyWorkflowService(loyaltyDb, loyaltyPublisher, sms, new PostgresCustomerBalanceLock(loyaltyDb, new InProcessCustomerBalanceLockRegistry()));
         var erpPublisher = new BridgeErpCommandPublisher(loyaltyWorkflow);
         var sales = new SalesWorkflowService(erpDb, erpPublisher, coordinator);
 
@@ -58,7 +58,7 @@ public sealed class FullMvpScenarioIntegrationTests
         Assert.Contains(loyaltyDb.BonusOperations, x => x.OperationType == "Redeem" && x.Amount == -50m);
         Assert.Contains(loyaltyDb.BonusOperations, x => x.OperationType == "Accrual" && x.Amount == 25m);
 
-        var customerService = new CustomerService(loyaltyDb, sms, new InMemoryCustomerBalanceLock());
+        var customerService = new CustomerService(loyaltyDb, sms, new PostgresCustomerBalanceLock(loyaltyDb, new InProcessCustomerBalanceLockRegistry()));
         var history = await customerService.GetHistoryAsync("+79990001122", CancellationToken.None);
         Assert.Equal(2, history.Count);
 
@@ -99,7 +99,7 @@ public sealed class FullMvpScenarioIntegrationTests
         await loyaltyDb.SaveChangesAsync();
 
         var coordinator = new InMemoryRequestCoordinator();
-        var loyaltyWorkflow = new LoyaltyWorkflowService(loyaltyDb, new BridgeLoyaltyEventPublisher(erpDb, coordinator), new FakeLoyaltySmsService(), new InMemoryCustomerBalanceLock());
+        var loyaltyWorkflow = new LoyaltyWorkflowService(loyaltyDb, new BridgeLoyaltyEventPublisher(erpDb, coordinator), new FakeLoyaltySmsService(), new PostgresCustomerBalanceLock(loyaltyDb, new InProcessCustomerBalanceLockRegistry()));
         var sales = new SalesWorkflowService(erpDb, new BridgeErpCommandPublisher(loyaltyWorkflow), coordinator);
 
         var result = await sales.CalculateAsync(new CalculateReceiptRequest(
@@ -147,7 +147,7 @@ public sealed class FullMvpScenarioIntegrationTests
         Assert.Single(sms.Texts);
         Assert.Contains("VIP50", sms.Texts.Single().Text);
 
-        var customerService = new CustomerService(loyaltyDb, sms, new InMemoryCustomerBalanceLock());
+        var customerService = new CustomerService(loyaltyDb, sms, new PostgresCustomerBalanceLock(loyaltyDb, new InProcessCustomerBalanceLockRegistry()));
         await customerService.AdjustBalanceAsync(new LoyaltyServer.Application.Models.AdjustBalanceRequest("+79990001122", 20m, "Компенсация"), "manager", "Manager", CancellationToken.None);
         var history = await customerService.GetHistoryAsync("+79990001122", CancellationToken.None);
         Assert.Contains(history, x => x.OperationType == "ManualAccrual" && x.Amount == 20m);
@@ -238,9 +238,4 @@ public sealed class FullMvpScenarioIntegrationTests
         await erpDb.SaveChangesAsync();
     }
 
-    private sealed class TestTokenService : LoyaltyServer.Application.Abstractions.ITokenService
-    {
-        public LoyaltyServer.Application.Models.TokenResponse CreateToken(Dictionary<string, string> claims, string role)
-            => new("test-token", DateTime.UtcNow.AddHours(1), role);
-    }
 }

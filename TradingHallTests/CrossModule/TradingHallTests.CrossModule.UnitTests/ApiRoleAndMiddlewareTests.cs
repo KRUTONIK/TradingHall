@@ -59,7 +59,7 @@ public sealed class ApiRoleAndMiddlewareTests
         db.Customers.Add(new Customer { Id = 1, Phone = "+79990001122", Name = "Иван", BonusBalance = 42m, CreatedAt = DateTime.UtcNow });
         await db.SaveChangesAsync();
 
-        var customerService = new CustomerService(db, new FakeLoyaltySmsService(), new InMemoryCustomerBalanceLock());
+        var customerService = new CustomerService(db, new FakeLoyaltySmsService(), new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
         var offerService = new OfferService(db, new FakeLoyaltySmsService());
         var controller = new MobileController(customerService, offerService)
         {
@@ -87,7 +87,7 @@ public sealed class ApiRoleAndMiddlewareTests
             new Offer { Id = 3, StatusType = "Active", OwnerCustomerId = 2, Name = "Марии", StartDate = DateTime.UtcNow.AddDays(-1), EndDate = DateTime.UtcNow.AddDays(1), DiscountType = "Fixed", DiscountValue = 10m, BonusAccrualType = "Fixed", BonusValue = 0m, Applicability = "AllReceipt", CreatedAt = DateTime.UtcNow });
         await db.SaveChangesAsync();
 
-        var controller = new MobileController(new CustomerService(db, new FakeLoyaltySmsService(), new InMemoryCustomerBalanceLock()), new OfferService(db, new FakeLoyaltySmsService()))
+        var controller = new MobileController(new CustomerService(db, new FakeLoyaltySmsService(), new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry())), new OfferService(db, new FakeLoyaltySmsService()))
         {
             ControllerContext = CreateControllerContext("+79990001122", AppRoles.Client)
         };
@@ -106,7 +106,7 @@ public sealed class ApiRoleAndMiddlewareTests
     public async Task Mobile_controller_should_throw_when_token_has_no_phone_claim()
     {
         await using var db = UnitTestContexts.CreateLoyaltyDb();
-        var controller = new MobileController(new CustomerService(db, new FakeLoyaltySmsService(), new InMemoryCustomerBalanceLock()), new OfferService(db, new FakeLoyaltySmsService()))
+        var controller = new MobileController(new CustomerService(db, new FakeLoyaltySmsService(), new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry())), new OfferService(db, new FakeLoyaltySmsService()))
         {
             ControllerContext = CreateControllerContext(null, AppRoles.Client)
         };

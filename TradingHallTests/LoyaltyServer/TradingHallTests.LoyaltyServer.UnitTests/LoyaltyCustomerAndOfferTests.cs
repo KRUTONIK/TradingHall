@@ -17,7 +17,7 @@ public sealed class LoyaltyCustomerAndOfferTests
     {
         await using var db = CreateDb();
         var sms = new FakeSmsService();
-        var service = new CustomerService(db, sms, new InMemoryCustomerBalanceLock());
+        var service = new CustomerService(db, sms, new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
 
         var result = await service.RegisterAsync(
             new CustomerRegisterRequest("+79990001122", " Анна "), CancellationToken.None);
@@ -34,7 +34,7 @@ public sealed class LoyaltyCustomerAndOfferTests
         await using var db = CreateDb();
         db.Customers.Add(new Customer { Phone = "+79990001122", Name = "Анна", CreatedAt = DateTime.UtcNow });
         await db.SaveChangesAsync();
-        var service = new CustomerService(db, new FakeSmsService(), new InMemoryCustomerBalanceLock());
+        var service = new CustomerService(db, new FakeSmsService(), new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
 
         await Assert.ThrowsAsync<ConflictException>(() =>
             service.RegisterAsync(new CustomerRegisterRequest("+79990001122", "Анна"), CancellationToken.None));
@@ -96,43 +96,5 @@ public sealed class LoyaltyCustomerAndOfferTests
         return new LoyaltyDbContext(options);
     }
 
-    private sealed class FakeSmsService : ILoyaltySmsService
-    {
-        public List<(string Phone, string Type, string Text)> Texts { get; } = new();
-        public List<(string Phone, string Purpose, string Code)> Codes { get; } = new();
-        public Task SendCodeAsync(string phone, string purpose, string code, CancellationToken cancellationToken)
-        {
-            Codes.Add((phone, purpose, code));
-            return Task.CompletedTask;
-        }
-        public Task SendTextAsync(string phone, string type, string text, CancellationToken cancellationToken)
-        {
-            Texts.Add((phone, type, text));
-            return Task.CompletedTask;
-        }
-        public Task<bool> PingAsync(CancellationToken cancellationToken) => Task.FromResult(true);
-    }
 
-    private sealed class FakeErpClient : ITradingHallErpClient
-    {
-        public List<ProductReferenceDto> Products { get; } = new();
-        public List<CategoryReferenceDto> Categories { get; } = new();
-        public List<string> ForwardedTokens { get; } = new();
-
-        public Task<CashierMirrorDto> CashierLoginAsync(string login, string password, CancellationToken cancellationToken)
-            => Task.FromResult(new CashierMirrorDto(1, "Кассир", "Cashier"));
-        public Task<LoyaltyServer.Application.Models.EnsureWorkstationResponse> AttachWorkstationAsync(string workstationCode, string machineName, CancellationToken cancellationToken)
-        => Task.FromResult(new LoyaltyServer.Application.Models.EnsureWorkstationResponse(workstationCode, $"desktop.receipts.{workstationCode}", true));
-        public Task<bool> PingAsync(CancellationToken cancellationToken) => Task.FromResult(true);
-        public Task<IReadOnlyCollection<ProductReferenceDto>> GetProductsAsync(string accessToken, CancellationToken cancellationToken)
-        {
-            ForwardedTokens.Add(accessToken);
-            return Task.FromResult<IReadOnlyCollection<ProductReferenceDto>>(Products);
-        }
-        public Task<IReadOnlyCollection<CategoryReferenceDto>> GetCategoriesAsync(string accessToken, CancellationToken cancellationToken)
-        {
-            ForwardedTokens.Add(accessToken);
-            return Task.FromResult<IReadOnlyCollection<CategoryReferenceDto>>(Categories);
-        }
-    }
 }

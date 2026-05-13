@@ -60,7 +60,7 @@ public sealed class LoyaltyWorkflowServiceTests
 
         var publisher = new FakeLoyaltyPublisher();
         var sms = new FakeLoyaltySmsService();
-        var service = new LoyaltyWorkflowService(db, publisher, sms, new InMemoryCustomerBalanceLock());
+        var service = new LoyaltyWorkflowService(db, publisher, sms, new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
 
         await service.HandleCalculateAsync(
             "corr-1",
@@ -94,7 +94,7 @@ public sealed class LoyaltyWorkflowServiceTests
     {
         await using var db = UnitTestContexts.CreateLoyaltyDb();
         var publisher = new FakeLoyaltyPublisher();
-        var service = new LoyaltyWorkflowService(db, publisher, new FakeLoyaltySmsService(), new InMemoryCustomerBalanceLock());
+        var service = new LoyaltyWorkflowService(db, publisher, new FakeLoyaltySmsService(), new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
 
         await service.HandleCalculateAsync("corr", new CalculateLoyaltyCommand(
             100,
@@ -121,7 +121,7 @@ public sealed class LoyaltyWorkflowServiceTests
         await db.SaveChangesAsync();
 
         var publisher = new FakeLoyaltyPublisher();
-        var service = new LoyaltyWorkflowService(db, publisher, new FakeLoyaltySmsService(), new InMemoryCustomerBalanceLock());
+        var service = new LoyaltyWorkflowService(db, publisher, new FakeLoyaltySmsService(), new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
 
         await service.HandleCalculateAsync("corr", new CalculateLoyaltyCommand(
             101, 1, "POS-01", "+79990001123", 20m, null, 50m, "WS-01",
@@ -173,7 +173,7 @@ public sealed class LoyaltyWorkflowServiceTests
         await db.SaveChangesAsync();
 
         var publisher = new FakeLoyaltyPublisher();
-        var service = new LoyaltyWorkflowService(db, publisher, new FakeLoyaltySmsService(), new InMemoryCustomerBalanceLock());
+        var service = new LoyaltyWorkflowService(db, publisher, new FakeLoyaltySmsService(), new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
 
         await service.HandleCalculateAsync("corr", new CalculateLoyaltyCommand(
             102, 1, "POS-01", "+79990001124", 1000m, "COUPON100", 0m, "WS-01",
@@ -214,7 +214,7 @@ public sealed class LoyaltyWorkflowServiceTests
 
         var publisher = new FakeLoyaltyPublisher();
         var sms = new FakeLoyaltySmsService();
-        var service = new LoyaltyWorkflowService(db, publisher, sms, new InMemoryCustomerBalanceLock());
+        var service = new LoyaltyWorkflowService(db, publisher, sms, new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
 
         await service.HandleConfirmAsync("corr-confirm", new ConfirmReceiptCommand(5, "WS-01"), CancellationToken.None);
 
@@ -237,7 +237,7 @@ public sealed class LoyaltyWorkflowServiceTests
         await db.SaveChangesAsync();
 
         var publisher = new FakeLoyaltyPublisher();
-        var service = new LoyaltyWorkflowService(db, publisher, new FakeLoyaltySmsService(), new InMemoryCustomerBalanceLock());
+        var service = new LoyaltyWorkflowService(db, publisher, new FakeLoyaltySmsService(), new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
 
         await service.HandleConfirmAsync("corr-confirm", new ConfirmReceiptCommand(6, "WS-01"), CancellationToken.None);
         var result = JsonSerializer.Deserialize<WorkflowResult>(publisher.Messages.Single().PayloadJson)!;
@@ -280,7 +280,7 @@ public sealed class LoyaltyWorkflowServiceTests
 
         var publisher = new FakeLoyaltyPublisher();
         var sms = new FakeLoyaltySmsService();
-        var service = new LoyaltyWorkflowService(db, publisher, sms, new InMemoryCustomerBalanceLock());
+        var service = new LoyaltyWorkflowService(db, publisher, sms, new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
 
         await service.HandleConfirmAsync("corr-confirm", new ConfirmReceiptCommand(5, "WS-TEST-01"), CancellationToken.None);
         Assert.Equal(90m, db.Customers.Single().BonusBalance);
@@ -318,7 +318,7 @@ public sealed class LoyaltyWorkflowServiceTests
         await db.SaveChangesAsync();
 
         var publisher = new FakeLoyaltyPublisher();
-        var service = new LoyaltyWorkflowService(db, publisher, new FakeLoyaltySmsService(), new InMemoryCustomerBalanceLock());
+        var service = new LoyaltyWorkflowService(db, publisher, new FakeLoyaltySmsService(), new PostgresCustomerBalanceLock(db, new InProcessCustomerBalanceLockRegistry()));
 
         await service.HandleConfirmAsync("corr-confirm", new ConfirmReceiptCommand(7, "WS-01"), CancellationToken.None);
         Assert.Equal(77, db.Purchases.Single(x => x.Id == 7).CouponId);

@@ -50,7 +50,7 @@ public sealed class AdditionalWorkflowIntegrationTests
         var requestCoordinator = new InMemoryRequestCoordinator();
         var sms = new FakeLoyaltySmsService();
         var loyaltyPublisher = new BridgeLoyaltyEventPublisher(erpDb, requestCoordinator);
-        var loyaltyWorkflow = new LoyaltyWorkflowService(loyaltyDb, loyaltyPublisher, sms, new InMemoryCustomerBalanceLock());
+        var loyaltyWorkflow = new LoyaltyWorkflowService(loyaltyDb, loyaltyPublisher, sms, new PostgresCustomerBalanceLock(loyaltyDb, new InProcessCustomerBalanceLockRegistry()));
         var erpPublisher = new BridgeErpCommandPublisher(loyaltyWorkflow);
 
         var workstationService = new WorkstationService(erpDb, new FakeQueueProvisioner());
@@ -58,7 +58,7 @@ public sealed class AdditionalWorkflowIntegrationTests
         await workstationService.EnsureAsync(new ErpEnsureWorkstationRequest("WS-TEST-01", "PC-01", "loyalty-module"), CancellationToken.None);
 
         var salesService = new SalesWorkflowService(erpDb, erpPublisher, requestCoordinator);
-        var customerService = new CustomerService(loyaltyDb, sms, new InMemoryCustomerBalanceLock());
+        var customerService = new CustomerService(loyaltyDb, sms, new PostgresCustomerBalanceLock(loyaltyDb, new InProcessCustomerBalanceLockRegistry()));
         var offerService = new OfferService(loyaltyDb, sms);
         return (erpDb, loyaltyDb, salesService, customerService, offerService);
     }

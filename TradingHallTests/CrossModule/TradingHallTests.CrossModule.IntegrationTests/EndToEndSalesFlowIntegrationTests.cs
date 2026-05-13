@@ -88,7 +88,7 @@ public sealed class EndToEndSalesFlowIntegrationTests
         var requestCoordinator = new InMemoryRequestCoordinator();
         var sms = new FakeLoyaltySmsService();
         var loyaltyPublisher = new BridgeLoyaltyEventPublisher(erpDb, requestCoordinator);
-        var loyaltyWorkflow = new LoyaltyWorkflowService(loyaltyDb, loyaltyPublisher, sms, new InMemoryCustomerBalanceLock());
+        var loyaltyWorkflow = new LoyaltyWorkflowService(loyaltyDb, loyaltyPublisher, sms, new PostgresCustomerBalanceLock(loyaltyDb, new InProcessCustomerBalanceLockRegistry()));
         var erpPublisher = new BridgeErpCommandPublisher(loyaltyWorkflow);
 
         var workstationService = new WorkstationService(erpDb, new FakeQueueProvisioner());
@@ -239,7 +239,7 @@ public sealed class EndToEndSalesFlowIntegrationTests
         await loyaltyDb.SaveChangesAsync();
 
         var requestCoordinator = new InMemoryRequestCoordinator();
-        var loyaltyWorkflow = new LoyaltyWorkflowService(loyaltyDb, new BridgeLoyaltyEventPublisher(erpDb, requestCoordinator), new FakeLoyaltySmsService(), new InMemoryCustomerBalanceLock());
+        var loyaltyWorkflow = new LoyaltyWorkflowService(loyaltyDb, new BridgeLoyaltyEventPublisher(erpDb, requestCoordinator), new FakeLoyaltySmsService(), new PostgresCustomerBalanceLock(loyaltyDb, new InProcessCustomerBalanceLockRegistry()));
         var salesService = new SalesWorkflowService(erpDb, new BridgeErpCommandPublisher(loyaltyWorkflow), requestCoordinator);
 
         await Assert.ThrowsAsync<ConflictException>(() => salesService.CalculateAsync(

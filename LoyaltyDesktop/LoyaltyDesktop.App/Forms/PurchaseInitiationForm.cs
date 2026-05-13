@@ -161,27 +161,4 @@ public partial class PurchaseInitiationForm : Form
     {
         textBoxLog.AppendText($"[{DateTime.Now:HH:mm:ss}] {message}{Environment.NewLine}");
     }
-
-    private sealed class PurchaseItemInputRow
-    {
-        public int ProductId { get; set; }
-        public decimal Quantity { get; set; }
-        public decimal Price { get; set; }
-        public int CategoryId { get; set; }
-    }
-
-    private sealed record PurchaseEnvelopeItem(int ProductId, decimal Quantity, decimal Price, int? CategoryId);
-}
-
-public sealed class PurchasePublishOptions
-{
-    public string HostName { get; set; } = "localhost";
-    public string UserName { get; set; } = "guest";
-    public string Password { get; set; } = "guest";
-    public string Exchange { get; set; } = "erp.desktop.receipts";
-    public string RoutingKey { get; set; } = "desktop.WS-TEST-01";
-    public string ErpOnlyExchange { get; set; } = "erp.desktop.receipts";
-    public string ErpOnlyRoutingKey { get; set; } = "desktop.WS-TEST-01";
-    public string WorkstationCode { get; set; } = "WS-TEST-01";
-    public string DeviceCode { get; set; } = "DESKTOP-WINFORMS";
 }
