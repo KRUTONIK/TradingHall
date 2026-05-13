@@ -1,5 +1,4 @@
 using Xunit;
-using LoyaltyDesktop.Core;
 
 namespace TradingHallTests.LoyaltyDesktopTests.IntegrationTests;
 

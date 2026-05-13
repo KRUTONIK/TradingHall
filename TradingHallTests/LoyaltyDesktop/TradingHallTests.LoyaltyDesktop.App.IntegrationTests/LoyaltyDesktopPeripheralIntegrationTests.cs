@@ -1,5 +1,3 @@
-using LoyaltyDesktop.App.Adapters;
-using LoyaltyDesktop.Core;
 using Xunit;
 
 namespace TradingHallTests.LoyaltyDesktopTests.App.IntegrationTests;

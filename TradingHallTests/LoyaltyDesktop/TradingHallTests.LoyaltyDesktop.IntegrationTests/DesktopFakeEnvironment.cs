@@ -1,4 +1,3 @@
-using LoyaltyDesktop.Core;
 using System.Text;
 
 namespace TradingHallTests.LoyaltyDesktopTests.IntegrationTests;

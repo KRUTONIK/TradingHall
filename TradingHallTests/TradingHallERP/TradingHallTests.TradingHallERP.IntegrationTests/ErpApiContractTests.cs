@@ -41,15 +41,4 @@ public sealed class ErpApiContractTests
         Assert.Contains("ensure", routes);
         Assert.Contains("attach-loyalty", routes);
     }
-
-    [Fact]
-    public void GiftCertificatesController_ShouldExposeValidationEndpoint()
-    {
-        var controllerRoute = typeof(GiftCertificatesController).GetCustomAttribute<RouteAttribute>()?.Template;
-        var method = typeof(GiftCertificatesController).GetMethod(nameof(GiftCertificatesController.Validate));
-        var route = method?.GetCustomAttribute<HttpPostAttribute>()?.Template;
-
-        Assert.Equal("api/gift-certificates", controllerRoute);
-        Assert.Equal("validate", route);
-    }
 }
