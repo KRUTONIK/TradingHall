@@ -1,2 +1,2 @@
 @echo off
-docker compose down
+call "%~dp0stop-server-stand.cmd" %*

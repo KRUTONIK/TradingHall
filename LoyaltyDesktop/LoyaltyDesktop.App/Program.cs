@@ -12,9 +12,11 @@ internal static class Program
         var configuration = new ConfigurationBuilder()
             .SetBasePath(AppContext.BaseDirectory)
             .AddJsonFile("appsettings.json", optional: false)
+            .AddJsonFile("appsettings.local.json", optional: true)
             .Build();
 
         var options = configuration.GetSection("Desktop").Get<DesktopClientOptions>() ?? new DesktopClientOptions();
+        ApplyEnvironmentOverrides(options);
         var loyaltyHttp = new HttpClient { BaseAddress = new Uri(options.LoyaltyBaseUrl), Timeout = TimeSpan.FromSeconds(15) };
 
         var session = new SessionContext();
@@ -57,6 +59,30 @@ internal static class Program
 
             if (!main.RequestSwitchUser)
                 return;
+        }
+    }
+
+    private static void ApplyEnvironmentOverrides(DesktopClientOptions options)
+    {
+        ApplyIfPresent(Environment.GetEnvironmentVariable("TRADING_HALL_LOYALTY_BASE_URL"),
+            value => options.LoyaltyBaseUrl = value);
+        ApplyIfPresent(Environment.GetEnvironmentVariable("TRADING_HALL_WORKSTATION_CODE"),
+            value => options.WorkstationCode = value);
+        ApplyIfPresent(Environment.GetEnvironmentVariable("TRADING_HALL_MACHINE_NAME"),
+            value => options.MachineName = value);
+        ApplyIfPresent(Environment.GetEnvironmentVariable("TRADING_HALL_RABBITMQ_HOST"),
+            value => options.RabbitMqHost = value);
+        ApplyIfPresent(Environment.GetEnvironmentVariable("TRADING_HALL_RABBITMQ_USERNAME"),
+            value => options.RabbitMqUsername = value);
+        ApplyIfPresent(Environment.GetEnvironmentVariable("TRADING_HALL_RABBITMQ_PASSWORD"),
+            value => options.RabbitMqPassword = value);
+    }
+
+    private static void ApplyIfPresent(string? value, Action<string> apply)
+    {
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            apply(value);
         }
     }
 }

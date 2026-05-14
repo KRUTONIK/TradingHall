@@ -1,0 +1,54 @@
+services:
+  loyalty-postgres:
+    image: postgres:16
+    container_name: trading-hall-loyalty-postgres
+    environment:
+      POSTGRES_DB: "${LOYALTY_DB_NAME:-loyaltydb}"
+      POSTGRES_USER: "${LOYALTY_DB_USER:-postgres}"
+      POSTGRES_PASSWORD: "${LOYALTY_DB_PASSWORD:-postgres}"
+    ports:
+      - "${LOYALTY_POSTGRES_PUBLIC_PORT:-5434}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - loyalty_pg_data:/var/lib/postgresql/data
+    networks:
+      - trading_hall_net
+
+  loyalty-api:
+    build:
+      context: ./LoyaltyServer
+      dockerfile: LoyaltyServer.Api/Dockerfile
+    container_name: trading-hall-loyalty-api
+    environment:
+      ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Development}"
+      ASPNETCORE_URLS: "http://+:8080"
+      ConnectionStrings__LoyaltyDb: "Host=loyalty-postgres;Port=5432;Database=${LOYALTY_DB_NAME:-loyaltydb};Username=${LOYALTY_DB_USER:-postgres};Password=${LOYALTY_DB_PASSWORD:-postgres}"
+      RabbitMq__Host: "${RABBITMQ_HOST:-rabbitmq}"
+      RabbitMq__Username: "${RABBITMQ_USERNAME:-guest}"
+      RabbitMq__Password: "${RABBITMQ_PASSWORD:-guest}"
+      Jwt__Issuer: "${JWT_ISSUER:-trading-hall}"
+      Jwt__Audience: "${JWT_AUDIENCE:-trading-hall-clients}"
+      Jwt__SigningKey: "${JWT_SIGNING_KEY:-SuperSecretSigningKey_ForTradingHall_2026}"
+      Erp__BaseUrl: "${ERP_INTERNAL_URL:-http://erp-api:8080}"
+      Erp__InternalSharedKey: "${INTERNAL_API_SHARED_KEY:-internal-shared-key}"
+      Sms__BaseUrl: "${SMS_INTERNAL_URL:-http://loyalty-sms-api:8080}"
+    depends_on:
+      loyalty-postgres:
+        condition: service_healthy
+    ports:
+      - "${LOYALTY_HTTP_PORT:-8082}:8080"
+    networks:
+      - trading_hall_net
+
+networks:
+  trading_hall_net:
+    name: "${TRADING_HALL_DOCKER_NETWORK:-trading_hall_net}"
+    external: true
+
+volumes:
+  loyalty_pg_data:
+    name: "${LOYALTY_POSTGRES_VOLUME:-trading_hall_loyalty_pg_data}"

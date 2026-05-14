@@ -1,54 +1,69 @@
 services:
-  erp-api:
-    image: tradinghallerpapi
-    build:
-      context: .
-      dockerfile: TradingHallERP.Api/Dockerfile
-    environment:
-      ASPNETCORE_ENVIRONMENT: Development
-      ASPNETCORE_URLS: http://+:8080
-      ConnectionStrings__ErpDb: Host=erp-postgres;Port=5432;Database=erpdb;Username=postgres;Password=postgres
-      RabbitMq__Host: rabbitmq
-      RabbitMq__Username: guest
-      RabbitMq__Password: guest
-      Jwt__Issuer: trading-hall
-      Jwt__Audience: trading-hall-clients
-      Jwt__SigningKey: SuperSecretSigningKey_ForTradingHall_2026
-      InternalApi__SharedKey: internal-shared-key
-    ports:
-      - "8081:8080"
-    depends_on:
-      erp-postgres:
-        condition: service_healthy
-      rabbitmq:
-        condition: service_healthy
-
-  erp-postgres:
-    image: postgres:16
-    environment:
-      POSTGRES_DB: erpdb
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-    ports:
-      - "5433:5432"
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d erpdb"]
-      interval: 10s
-      timeout: 5s
-      retries: 10
-    volumes:
-      - erp_pg_data:/var/lib/postgresql/data
-
   rabbitmq:
     image: rabbitmq:3-management
+    container_name: trading-hall-rabbitmq
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "ping"]
       interval: 10s
       timeout: 5s
       retries: 10
+    networks:
+      - trading_hall_net
+
+  erp-postgres:
+    image: postgres:16
+    container_name: trading-hall-erp-postgres
+    environment:
+      POSTGRES_DB: "${ERP_DB_NAME:-erpdb}"
+      POSTGRES_USER: "${ERP_DB_USER:-postgres}"
+      POSTGRES_PASSWORD: "${ERP_DB_PASSWORD:-postgres}"
+    ports:
+      - "${ERP_POSTGRES_PUBLIC_PORT:-5433}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - erp_pg_data:/var/lib/postgresql/data
+    networks:
+      - trading_hall_net
+
+  erp-api:
+    image: tradinghallerpapi
+    build:
+      context: .
+      dockerfile: TradingHallERP.Api/Dockerfile
+    container_name: trading-hall-erp-api
+    environment:
+      ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Development}"
+      ASPNETCORE_URLS: "http://+:8080"
+      ConnectionStrings__ErpDb: "Host=erp-postgres;Port=5432;Database=${ERP_DB_NAME:-erpdb};Username=${ERP_DB_USER:-postgres};Password=${ERP_DB_PASSWORD:-postgres}"
+      RabbitMq__Host: "${RABBITMQ_HOST:-rabbitmq}"
+      RabbitMq__Username: "${RABBITMQ_USERNAME:-guest}"
+      RabbitMq__Password: "${RABBITMQ_PASSWORD:-guest}"
+      Jwt__Issuer: "${JWT_ISSUER:-trading-hall}"
+      Jwt__Audience: "${JWT_AUDIENCE:-trading-hall-clients}"
+      Jwt__SigningKey: "${JWT_SIGNING_KEY:-SuperSecretSigningKey_ForTradingHall_2026}"
+      InternalApi__SharedKey: "${INTERNAL_API_SHARED_KEY:-internal-shared-key}"
+    ports:
+      - "${ERP_HTTP_PORT:-8081}:8080"
+    depends_on:
+      erp-postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+    networks:
+      - trading_hall_net
+
+networks:
+  trading_hall_net:
+    name: "${TRADING_HALL_DOCKER_NETWORK:-trading_hall_net}"
+    external: true
 
 volumes:
   erp_pg_data:
+    name: "${ERP_POSTGRES_VOLUME:-trading_hall_erp_pg_data}"

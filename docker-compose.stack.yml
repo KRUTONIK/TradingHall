@@ -1,10 +1,13 @@
+# Legacy alias for the full local-network server stand.
+# New split files are compose.erp.yml, compose.loyalty-server.yml,
+# compose.cashdesk-server.yml, compose.sms.yml and compose.email.yml.
 services:
   rabbitmq:
     image: rabbitmq:3-management
     container_name: trading-hall-rabbitmq
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "${RABBITMQ_PORT:-5672}:5672"
+      - "${RABBITMQ_MANAGEMENT_PORT:-15672}:15672"
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "ping"]
       interval: 10s
@@ -17,13 +20,13 @@ services:
     image: postgres:16
     container_name: trading-hall-erp-postgres
     environment:
-      POSTGRES_DB: erpdb
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: "${ERP_DB_NAME:-erpdb}"
+      POSTGRES_USER: "${ERP_DB_USER:-postgres}"
+      POSTGRES_PASSWORD: "${ERP_DB_PASSWORD:-postgres}"
     ports:
-      - "5433:5432"
+      - "${ERP_POSTGRES_PUBLIC_PORT:-5433}:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d erpdb"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -36,13 +39,13 @@ services:
     image: postgres:16
     container_name: trading-hall-loyalty-postgres
     environment:
-      POSTGRES_DB: loyaltydb
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: "${LOYALTY_DB_NAME:-loyaltydb}"
+      POSTGRES_USER: "${LOYALTY_DB_USER:-postgres}"
+      POSTGRES_PASSWORD: "${LOYALTY_DB_PASSWORD:-postgres}"
     ports:
-      - "5434:5432"
+      - "${LOYALTY_POSTGRES_PUBLIC_PORT:-5434}:5432"
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d loyaltydb"]
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -57,10 +60,10 @@ services:
       dockerfile: LoyaltySmsService.Api/Dockerfile
     container_name: trading-hall-loyalty-sms-api
     environment:
-      ASPNETCORE_ENVIRONMENT: Development
-      ASPNETCORE_URLS: http://+:8080
+      ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Development}"
+      ASPNETCORE_URLS: "http://+:8080"
     ports:
-      - "8084:8080"
+      - "${SMS_HTTP_PORT:-8084}:8080"
     networks:
       - trading_hall_net
 
@@ -70,10 +73,10 @@ services:
       dockerfile: CashDeskEmailService.Api/Dockerfile
     container_name: trading-hall-cashdesk-email-api
     environment:
-      ASPNETCORE_ENVIRONMENT: Development
-      ASPNETCORE_URLS: http://+:8080
+      ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Development}"
+      ASPNETCORE_URLS: "http://+:8080"
     ports:
-      - "8085:8080"
+      - "${EMAIL_HTTP_PORT:-8085}:8080"
     networks:
       - trading_hall_net
 
@@ -83,23 +86,23 @@ services:
       dockerfile: TradingHallERP.Api/Dockerfile
     container_name: trading-hall-erp-api
     environment:
-      ASPNETCORE_ENVIRONMENT: Development
-      ASPNETCORE_URLS: http://+:8080
-      ConnectionStrings__ErpDb: Host=erp-postgres;Port=5432;Database=erpdb;Username=postgres;Password=postgres
-      RabbitMq__Host: rabbitmq
-      RabbitMq__Username: guest
-      RabbitMq__Password: guest
-      Jwt__Issuer: trading-hall
-      Jwt__Audience: trading-hall-clients
-      Jwt__SigningKey: SuperSecretSigningKey_ForTradingHall_2026
-      InternalApi__SharedKey: internal-shared-key
+      ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Development}"
+      ASPNETCORE_URLS: "http://+:8080"
+      ConnectionStrings__ErpDb: "Host=erp-postgres;Port=5432;Database=${ERP_DB_NAME:-erpdb};Username=${ERP_DB_USER:-postgres};Password=${ERP_DB_PASSWORD:-postgres}"
+      RabbitMq__Host: "${RABBITMQ_HOST:-rabbitmq}"
+      RabbitMq__Username: "${RABBITMQ_USERNAME:-guest}"
+      RabbitMq__Password: "${RABBITMQ_PASSWORD:-guest}"
+      Jwt__Issuer: "${JWT_ISSUER:-trading-hall}"
+      Jwt__Audience: "${JWT_AUDIENCE:-trading-hall-clients}"
+      Jwt__SigningKey: "${JWT_SIGNING_KEY:-SuperSecretSigningKey_ForTradingHall_2026}"
+      InternalApi__SharedKey: "${INTERNAL_API_SHARED_KEY:-internal-shared-key}"
     depends_on:
       erp-postgres:
         condition: service_healthy
       rabbitmq:
         condition: service_healthy
     ports:
-      - "8081:8080"
+      - "${ERP_HTTP_PORT:-8081}:8080"
     networks:
       - trading_hall_net
 
@@ -109,18 +112,18 @@ services:
       dockerfile: LoyaltyServer.Api/Dockerfile
     container_name: trading-hall-loyalty-api
     environment:
-      ASPNETCORE_ENVIRONMENT: Development
-      ASPNETCORE_URLS: http://+:8080
-      ConnectionStrings__LoyaltyDb: Host=loyalty-postgres;Port=5432;Database=loyaltydb;Username=postgres;Password=postgres
-      RabbitMq__Host: rabbitmq
-      RabbitMq__Username: guest
-      RabbitMq__Password: guest
-      Jwt__Issuer: trading-hall
-      Jwt__Audience: trading-hall-clients
-      Jwt__SigningKey: SuperSecretSigningKey_ForTradingHall_2026
-      Erp__BaseUrl: http://erp-api:8080
-      Erp__InternalSharedKey: internal-shared-key
-      Sms__BaseUrl: http://loyalty-sms-api:8080
+      ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Development}"
+      ASPNETCORE_URLS: "http://+:8080"
+      ConnectionStrings__LoyaltyDb: "Host=loyalty-postgres;Port=5432;Database=${LOYALTY_DB_NAME:-loyaltydb};Username=${LOYALTY_DB_USER:-postgres};Password=${LOYALTY_DB_PASSWORD:-postgres}"
+      RabbitMq__Host: "${RABBITMQ_HOST:-rabbitmq}"
+      RabbitMq__Username: "${RABBITMQ_USERNAME:-guest}"
+      RabbitMq__Password: "${RABBITMQ_PASSWORD:-guest}"
+      Jwt__Issuer: "${JWT_ISSUER:-trading-hall}"
+      Jwt__Audience: "${JWT_AUDIENCE:-trading-hall-clients}"
+      Jwt__SigningKey: "${JWT_SIGNING_KEY:-SuperSecretSigningKey_ForTradingHall_2026}"
+      Erp__BaseUrl: "${ERP_INTERNAL_URL:-http://erp-api:8080}"
+      Erp__InternalSharedKey: "${INTERNAL_API_SHARED_KEY:-internal-shared-key}"
+      Sms__BaseUrl: "${SMS_INTERNAL_URL:-http://loyalty-sms-api:8080}"
     depends_on:
       loyalty-postgres:
         condition: service_healthy
@@ -131,7 +134,7 @@ services:
       loyalty-sms-api:
         condition: service_started
     ports:
-      - "8082:8080"
+      - "${LOYALTY_HTTP_PORT:-8082}:8080"
     networks:
       - trading_hall_net
 
@@ -141,17 +144,17 @@ services:
       dockerfile: CashDeskServer.Api/Dockerfile
     container_name: trading-hall-cashdesk-api
     environment:
-      ASPNETCORE_ENVIRONMENT: Development
-      ASPNETCORE_URLS: http://+:8080
-      Erp__BaseUrl: http://erp-api:8080
-      CashDeskEmailService__BaseUrl: http://cashdesk-email-api:8080
-      RabbitMq__Enabled: "true"
-      RabbitMq__Host: rabbitmq
-      RabbitMq__Username: guest
-      RabbitMq__Password: guest
-      RabbitMq__ReceiptUpdatesExchange: erp.cashdesk.receipts
-      RabbitMq__ReceiptUpdatesRoutingKey: receipt.updated
-      ConnectionStrings__CashDeskLocalDb: Data Source=/app/data/cashdesk-local.db
+      ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Development}"
+      ASPNETCORE_URLS: "http://+:8080"
+      Erp__BaseUrl: "${ERP_INTERNAL_URL:-http://erp-api:8080}"
+      CashDeskEmailService__BaseUrl: "${EMAIL_INTERNAL_URL:-http://cashdesk-email-api:8080}"
+      RabbitMq__Enabled: "${CASHDESK_RABBITMQ_ENABLED:-true}"
+      RabbitMq__Host: "${RABBITMQ_HOST:-rabbitmq}"
+      RabbitMq__Username: "${RABBITMQ_USERNAME:-guest}"
+      RabbitMq__Password: "${RABBITMQ_PASSWORD:-guest}"
+      RabbitMq__ReceiptUpdatesExchange: "${RABBITMQ_RECEIPT_UPDATES_EXCHANGE:-erp.cashdesk.receipts}"
+      RabbitMq__ReceiptUpdatesRoutingKey: "${RABBITMQ_RECEIPT_UPDATES_ROUTING_KEY:-receipt.updated}"
+      ConnectionStrings__CashDeskLocalDb: "${CASHDESK_SQLITE_CONNECTION_STRING:-Data Source=/app/data/cashdesk-local.db}"
     depends_on:
       erp-api:
         condition: service_started
@@ -160,7 +163,7 @@ services:
       cashdesk-email-api:
         condition: service_started
     ports:
-      - "8083:8080"
+      - "${CASHDESK_HTTP_PORT:-8083}:8080"
     volumes:
       - cashdesk_data:/app/data
     networks:
@@ -168,9 +171,13 @@ services:
 
 networks:
   trading_hall_net:
-    name: trading_hall_net
+    name: "${TRADING_HALL_DOCKER_NETWORK:-trading_hall_net}"
+    external: true
 
 volumes:
   erp_pg_data:
+    name: "${ERP_POSTGRES_VOLUME:-trading_hall_erp_pg_data}"
   loyalty_pg_data:
+    name: "${LOYALTY_POSTGRES_VOLUME:-trading_hall_loyalty_pg_data}"
   cashdesk_data:
+    name: "${CASHDESK_SQLITE_VOLUME:-trading_hall_cashdesk_data}"

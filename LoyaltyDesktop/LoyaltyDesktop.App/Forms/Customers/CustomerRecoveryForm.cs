@@ -4,6 +4,7 @@ namespace LoyaltyDesktop.App.Forms.Customers;
 public partial class CustomerRecoveryForm : Form
 {
     private readonly CustomerCardService _service;
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public CustomerCardModel? UpdatedCustomer { get; private set; }
     public CustomerRecoveryForm(CustomerCardService service) { _service = service; InitializeComponent(); }
     private async void buttonRequestCode_Click(object sender, EventArgs e)

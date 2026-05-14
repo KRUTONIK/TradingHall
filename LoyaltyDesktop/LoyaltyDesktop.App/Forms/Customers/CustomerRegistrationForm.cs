@@ -4,6 +4,7 @@ namespace LoyaltyDesktop.App.Forms.Customers;
 public partial class CustomerRegistrationForm : Form
 {
     private readonly CustomerCardService _service;
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public CustomerCardModel? CreatedCustomer { get; private set; }
     public CustomerRegistrationForm(CustomerCardService service) { _service = service; InitializeComponent(); }
     private async void buttonRegister_Click(object sender, EventArgs e)

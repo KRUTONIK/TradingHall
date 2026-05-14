@@ -1,2 +1,2 @@
 @echo off
-docker compose up --build
+call "%~dp0start-server-stand.cmd" %*

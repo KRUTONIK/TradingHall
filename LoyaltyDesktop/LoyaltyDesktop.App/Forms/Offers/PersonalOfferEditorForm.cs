@@ -4,6 +4,7 @@ namespace LoyaltyDesktop.App.Forms.Offers;
 public partial class PersonalOfferEditorForm : Form
 {
     private readonly int _offerId;
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public PersonalOfferModel? Offer { get; private set; }
 
     public PersonalOfferEditorForm(IReadOnlyCollection<ProductReferenceModel> products, IReadOnlyCollection<CategoryReferenceModel> categories, PersonalOfferModel? current = null)

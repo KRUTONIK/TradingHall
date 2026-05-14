@@ -8,3 +8,5 @@ cashdesk-data
 *.db
 *.db-shm
 *.db-wal
+.env.local-network
+**/appsettings.local.json

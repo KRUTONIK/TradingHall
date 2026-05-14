@@ -1,5 +1,4 @@
 services:
   cashdesk-api:
     environment:
-      Erp__BaseUrl: http://host.docker.internal:8081
-      RabbitMq__Enabled: "false"
+      ASPNETCORE_ENVIRONMENT: Development

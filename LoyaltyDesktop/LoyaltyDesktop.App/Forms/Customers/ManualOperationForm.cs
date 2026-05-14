@@ -16,6 +16,7 @@ public partial class ManualOperationForm : Form
         }
     }
 
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public CustomerCardModel? UpdatedCustomer { get; private set; }
 
     private async void buttonApply_Click(object sender, EventArgs e)

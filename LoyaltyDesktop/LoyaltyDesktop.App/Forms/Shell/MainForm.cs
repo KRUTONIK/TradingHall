@@ -27,6 +27,7 @@ public partial class MainForm : Form
     private bool _bootstrapStarted;
     private bool _closing;
 
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
     public bool RequestSwitchUser { get; private set; }
 
     public MainForm(

@@ -4,8 +4,16 @@ services:
     build:
       context: .
       dockerfile: LoyaltySmsService.Api/Dockerfile
+    container_name: trading-hall-loyalty-sms-api
     environment:
-      ASPNETCORE_ENVIRONMENT: Development
-      ASPNETCORE_URLS: http://+:8080
+      ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Development}"
+      ASPNETCORE_URLS: "http://+:8080"
     ports:
-      - "8084:8080"
+      - "${SMS_HTTP_PORT:-8084}:8080"
+    networks:
+      - trading_hall_net
+
+networks:
+  trading_hall_net:
+    name: "${TRADING_HALL_DOCKER_NETWORK:-trading_hall_net}"
+    external: true

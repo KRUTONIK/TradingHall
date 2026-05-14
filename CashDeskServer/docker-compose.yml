@@ -4,10 +4,31 @@ services:
     build:
       context: .
       dockerfile: CashDeskServer.Api/Dockerfile
+    container_name: trading-hall-cashdesk-api
     environment:
-      ASPNETCORE_ENVIRONMENT: Development
-      ASPNETCORE_URLS: http://+:8080
-      Erp__BaseUrl: http://host.docker.internal:8081
-      RabbitMq__Enabled: "false"
+      ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Development}"
+      ASPNETCORE_URLS: "http://+:8080"
+      Erp__BaseUrl: "${ERP_INTERNAL_URL:-http://erp-api:8080}"
+      CashDeskEmailService__BaseUrl: "${EMAIL_INTERNAL_URL:-http://cashdesk-email-api:8080}"
+      RabbitMq__Enabled: "${CASHDESK_RABBITMQ_ENABLED:-true}"
+      RabbitMq__Host: "${RABBITMQ_HOST:-rabbitmq}"
+      RabbitMq__Username: "${RABBITMQ_USERNAME:-guest}"
+      RabbitMq__Password: "${RABBITMQ_PASSWORD:-guest}"
+      RabbitMq__ReceiptUpdatesExchange: "${RABBITMQ_RECEIPT_UPDATES_EXCHANGE:-erp.cashdesk.receipts}"
+      RabbitMq__ReceiptUpdatesRoutingKey: "${RABBITMQ_RECEIPT_UPDATES_ROUTING_KEY:-receipt.updated}"
+      ConnectionStrings__CashDeskLocalDb: "${CASHDESK_SQLITE_CONNECTION_STRING:-Data Source=/app/data/cashdesk-local.db}"
     ports:
-      - "8083:8080"
+      - "${CASHDESK_HTTP_PORT:-8083}:8080"
+    volumes:
+      - cashdesk_data:/app/data
+    networks:
+      - trading_hall_net
+
+networks:
+  trading_hall_net:
+    name: "${TRADING_HALL_DOCKER_NETWORK:-trading_hall_net}"
+    external: true
+
+volumes:
+  cashdesk_data:
+    name: "${CASHDESK_SQLITE_VOLUME:-trading_hall_cashdesk_data}"
