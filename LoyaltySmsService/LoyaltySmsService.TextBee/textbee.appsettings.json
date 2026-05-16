@@ -2,5 +2,5 @@
   "ApiKey": "",
   "DeviceId": "",
   "BaseUrl": "https://api.textbee.dev",
-  "SimSubscriptionId": null
+  "SimSubscriptionId": 1
 }

@@ -28,12 +28,11 @@ builder.Services.Configure<ApiBehaviorOptions>(options =>
         new BadRequestObjectResult(new { error = "Некорректный запрос" });
 });
 
-builder.Services.AddSingleton<InMemoryDebugSmsStore>();
-builder.Services.AddSingleton<ISmsProvider, InMemoryDebugSmsProvider>();
+// builder.Services.AddSingleton<InMemoryDebugSmsStore>();
+// builder.Services.AddSingleton<ISmsProvider, InMemoryDebugSmsProvider>();
 
-// Для реальной отправки через TextBee замените две строки выше на эту регистрацию:
-// builder.Services.AddSingleton<ISmsProvider>(_ =>
-//     TextBeeSmsProvider.FromSettingsFile(new HttpClient()));
+builder.Services.AddSingleton<ISmsProvider>(_ =>
+    TextBeeSmsProvider.FromSettingsFile(new HttpClient()));
 
 builder.Services.AddSingleton<InMemorySmsMessageStore>();
 builder.Services.AddSingleton<LoyaltySmsMessageService>();
