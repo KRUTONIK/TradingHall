@@ -1,10 +1,11 @@
 using System.Net;
+using System.Text.Json;
 using LoyaltySmsService.Abstractions;
 using LoyaltySmsService.Api.Models;
 using LoyaltySmsService.Api.Services;
 using LoyaltySmsService.Api.Storage;
 using LoyaltySmsService.InMemoryDebug;
-using LoyaltySmsService.SmsRu;
+using LoyaltySmsService.TextBee;
 using Xunit;
 
 namespace TradingHallTests.LoyaltySmsServiceTests.UnitTests;
@@ -77,92 +78,101 @@ public sealed class LoyaltySmsAdditionalBehaviorTests
     }
 
     [Fact]
-    public async Task SmsRu_should_send_normalized_phone_text_sender_and_test_flag_in_form_body()
+    public async Task TextBee_should_send_e164_phone_text_api_key_and_sim_id_in_json_body()
     {
         const string responseJson = """
         {
-          "status": "OK",
-          "status_code": 100,
-          "sms": {
-            "79990001125": {
-              "status": "OK",
-              "status_code": 100,
-              "sms_id": "sms-1"
-            }
+          "data": {
+            "success": true,
+            "smsBatchId": "sms-batch-1",
+            "recipientCount": 1
           }
         }
         """;
         var handler = new JsonHandler(responseJson);
-        var provider = new SmsRuSmsProvider(new HttpClient(handler), "api-key", testMode: true, sender: "TradingHall");
+        var provider = new TextBeeSmsProvider(
+            new HttpClient(handler),
+            apiKey: "api-key",
+            deviceId: "device-1",
+            simSubscriptionId: 1);
 
         var result = await provider.SendAsync(new SmsProviderMessage("+7 (999) 000-11-25", "code", "Код 123"), CancellationToken.None);
 
         Assert.True(result.Success);
-        Assert.Contains("to=79990001125", handler.LastRequestBody);
-        Assert.Contains("msg=%D0%9A%D0%BE%D0%B4+123", handler.LastRequestBody);
-        Assert.Contains("from=TradingHall", handler.LastRequestBody);
-        Assert.Contains("test=1", handler.LastRequestBody);
+        Assert.Equal("https://api.textbee.dev/api/v1/gateway/devices/device-1/send-sms", handler.LastRequestUri!.ToString());
+        Assert.True(handler.LastRequestHeaders.TryGetValue("x-api-key", out var apiKeyValues));
+        Assert.Contains("api-key", apiKeyValues);
+
+        using var body = JsonDocument.Parse(handler.LastRequestBody!);
+        Assert.Equal("+79990001125", body.RootElement.GetProperty("recipients")[0].GetString());
+        Assert.Equal("Код 123", body.RootElement.GetProperty("message").GetString());
+        Assert.Equal(1, body.RootElement.GetProperty("simSubscriptionId").GetInt32());
     }
 
     [Fact]
-    public async Task SmsRu_should_return_failure_for_http_error_body()
+    public async Task TextBee_should_return_failure_for_http_error_body()
     {
-        var provider = new SmsRuSmsProvider(new HttpClient(new StatusCodeHandler(HttpStatusCode.BadGateway, "bad gateway")), "api-key");
+        var provider = new TextBeeSmsProvider(
+            new HttpClient(new StatusCodeHandler(HttpStatusCode.BadGateway, "{\"error\":\"bad gateway\"}")),
+            apiKey: "api-key",
+            deviceId: "device-1");
 
         var result = await provider.SendAsync(new SmsProviderMessage("+79990001126", "code", "Код"), CancellationToken.None);
 
         Assert.False(result.Success);
-        Assert.Equal("SmsRu", result.Provider);
+        Assert.Equal("TextBee", result.Provider);
         Assert.Contains("502", result.ErrorMessage);
         Assert.Contains("bad gateway", result.ErrorMessage);
     }
 
     [Fact]
-    public async Task SmsRu_should_return_failure_when_sms_ru_reports_message_level_error()
+    public async Task TextBee_should_return_failure_when_gateway_reports_error()
     {
         const string responseJson = """
         {
-          "status": "OK",
-          "status_code": 100,
-          "sms": {
-            "79990001127": {
-              "status": "ERROR",
-              "status_code": 207,
-              "status_text": "На этот номер нельзя отправить сообщение"
-            }
+          "data": {
+            "success": false,
+            "error": "Device does not exist or is not enabled"
           }
         }
         """;
-        var provider = new SmsRuSmsProvider(new HttpClient(new JsonHandler(responseJson)), "api-key");
+        var provider = new TextBeeSmsProvider(
+            new HttpClient(new JsonHandler(responseJson)),
+            apiKey: "api-key",
+            deviceId: "device-1");
 
         var result = await provider.SendAsync(new SmsProviderMessage("+79990001127", "code", "Код"), CancellationToken.None);
 
         Assert.False(result.Success);
-        Assert.Contains("нельзя", result.ErrorMessage);
+        Assert.Contains("Device", result.ErrorMessage);
     }
 
     [Fact]
-    public async Task SmsRu_should_fallback_to_first_sms_entry_when_normalized_phone_is_absent()
+    public async Task TextBee_should_parse_firebase_message_id_response()
     {
         const string responseJson = """
         {
-          "status": "OK",
-          "status_code": 100,
-          "sms": {
-            "000": {
-              "status": "OK",
-              "status_code": 100,
-              "sms_id": "fallback-id"
-            }
+          "data": {
+            "successCount": 1,
+            "failureCount": 0,
+            "responses": [
+              {
+                "success": true,
+                "messageId": "firebase-message-id"
+              }
+            ]
           }
         }
         """;
-        var provider = new SmsRuSmsProvider(new HttpClient(new JsonHandler(responseJson)), "api-key");
+        var provider = new TextBeeSmsProvider(
+            new HttpClient(new JsonHandler(responseJson)),
+            apiKey: "api-key",
+            deviceId: "device-1");
 
-        var result = await provider.SendAsync(new SmsProviderMessage("+79990001128", "code", "Код"), CancellationToken.None);
+        var result = await provider.SendAsync(new SmsProviderMessage("8 (999) 000-11-28", "code", "Код"), CancellationToken.None);
 
         Assert.True(result.Success);
-        Assert.Equal("fallback-id", result.ProviderMessageId);
+        Assert.Equal("firebase-message-id", result.ProviderMessageId);
     }
 
     private sealed class StatusCodeHandler : HttpMessageHandler

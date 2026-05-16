@@ -2,7 +2,7 @@
   <Project Path="LoyaltySmsService.Api/LoyaltySmsService.Api.csproj" />
   <Project Path="LoyaltySmsService.Abstractions/LoyaltySmsService.Abstractions.csproj" />
   <Project Path="LoyaltySmsService.InMemoryDebug/LoyaltySmsService.InMemoryDebug.csproj" />
-  <Project Path="LoyaltySmsService.SmsRu/LoyaltySmsService.SmsRu.csproj" />
+  <Project Path="LoyaltySmsService.TextBee/LoyaltySmsService.TextBee.csproj" />
   <Folder Name="/Solution Items/">
     <Project Path="docker-compose.dcproj" />
     <File Path=".dockerignore" />

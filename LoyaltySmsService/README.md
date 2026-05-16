@@ -8,7 +8,7 @@ SMS-сервис для модуля лояльности. Сервис прин
 
 - `LoyaltySmsService.Api` — REST API, контроллеры, модели запросов/ответов, простая история отправок и ручная DI-регистрация активного провайдера.
 - `LoyaltySmsService.Abstractions` — общий минимальный контракт `ISmsProvider`, чтобы проекты реализаций не зависели от API.
-- `LoyaltySmsService.SmsRu` — отдельный проект реализации отправки через SMS.ru. Его настройки лежат внутри этого проекта.
+- `LoyaltySmsService.TextBee` — отдельный проект реализации отправки через TextBee Android SMS Gateway. Его настройки лежат внутри этого проекта.
 - `LoyaltySmsService.InMemoryDebug` — отдельный проект debug-реализации, которая сохраняет отправленные сообщения в памяти и показывает их в браузере.
 
 ## Выбор реализации
@@ -22,11 +22,11 @@ builder.Services.AddSingleton<InMemoryDebugSmsStore>();
 builder.Services.AddSingleton<ISmsProvider, InMemoryDebugSmsProvider>();
 ```
 
-Для SMS.ru замените регистрацию debug-провайдера на:
+Для реальной отправки через TextBee замените регистрацию debug-провайдера на:
 
 ```csharp
 builder.Services.AddSingleton<ISmsProvider>(_ =>
-    SmsRuSmsProvider.FromSettingsFile(new HttpClient()));
+    TextBeeSmsProvider.FromSettingsFile(new HttpClient()));
 ```
 
 ## InMemoryDebug
@@ -59,37 +59,50 @@ DELETE /debug/sms
 
 Тип `code` отображается как `Коды`, тип `offer` — как `Предложения`.
 
-## SMS.ru
+## TextBee
 
-Настройки SMS.ru находятся в проекте реализации:
+TextBee превращает Android-телефон в SMS-шлюз. Провайдер отправляет JSON-запрос:
+
+```http
+POST https://api.textbee.dev/api/v1/gateway/devices/{DEVICE_ID}/send-sms
+x-api-key: {API_KEY}
+Content-Type: application/json
+```
+
+Тело запроса:
+
+```json
+{
+  "recipients": ["+79990001122"],
+  "message": "[login] код 123456"
+}
+```
+
+Настройки TextBee находятся в проекте реализации:
 
 ```text
-LoyaltySmsService.SmsRu/smsru.appsettings.json
+LoyaltySmsService.TextBee/textbee.appsettings.json
 ```
 
 Пример:
 
 ```json
 {
-  "ApiId": "ваш_api_id",
-  "TestMode": true,
-  "BaseUrl": "https://sms.ru",
-  "Sender": null
+  "ApiKey": "ваш_api_key",
+  "DeviceId": "id_устройства_из_dashboard",
+  "BaseUrl": "https://api.textbee.dev",
+  "SimSubscriptionId": null
 }
 ```
 
 Поля:
 
-- `ApiId` — ваш ключ SMS.ru;
-- `TestMode` — если `true`, в SMS.ru уходит параметр `test=1`, реальная SMS не отправляется;
-- `BaseUrl` — адрес SMS.ru, обычно `https://sms.ru`;
-- `Sender` — имя отправителя, если оно согласовано в SMS.ru; иначе можно оставить `null`.
+- `ApiKey` — ключ TextBee из dashboard;
+- `DeviceId` — идентификатор зарегистрированного Android-устройства;
+- `BaseUrl` — адрес API TextBee, обычно `https://api.textbee.dev`; для self-hosted можно указать свой URL;
+- `SimSubscriptionId` — опциональный номер SIM на телефонах с несколькими SIM.
 
-Для реальной отправки поставьте:
-
-```json
-"TestMode": false
-```
+Номер телефона перед отправкой приводится к E.164: пробелы, скобки и дефисы удаляются, российский номер с `8` преобразуется в `+7...`.
 
 ## Запуск
 

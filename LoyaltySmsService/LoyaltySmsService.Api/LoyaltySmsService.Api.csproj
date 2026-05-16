@@ -2,7 +2,7 @@
   <ItemGroup>
     <ProjectReference Include="..\LoyaltySmsService.Abstractions\LoyaltySmsService.Abstractions.csproj" />
     <ProjectReference Include="..\LoyaltySmsService.InMemoryDebug\LoyaltySmsService.InMemoryDebug.csproj" />
-    <ProjectReference Include="..\LoyaltySmsService.SmsRu\LoyaltySmsService.SmsRu.csproj" />
+    <ProjectReference Include="..\LoyaltySmsService.TextBee\LoyaltySmsService.TextBee.csproj" />
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Serilog.AspNetCore" Version="8.0.3" />
