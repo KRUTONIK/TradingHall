@@ -2,7 +2,7 @@ using LoyaltySmsService.Abstractions;
 using LoyaltySmsService.Api.Services;
 using LoyaltySmsService.Api.Storage;
 using LoyaltySmsService.InMemoryDebug;
-using LoyaltySmsService.SmsRu;
+using LoyaltySmsService.TextBee;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.OpenApi.Models;
 using Serilog;
@@ -28,12 +28,11 @@ builder.Services.Configure<ApiBehaviorOptions>(options =>
         new BadRequestObjectResult(new { error = "Некорректный запрос" });
 });
 
-builder.Services.AddSingleton<InMemoryDebugSmsStore>();
-builder.Services.AddSingleton<ISmsProvider, InMemoryDebugSmsProvider>();
+// builder.Services.AddSingleton<InMemoryDebugSmsStore>();
+// builder.Services.AddSingleton<ISmsProvider, InMemoryDebugSmsProvider>();
 
-// Для реальной отправки через SMS.ru замените две строки выше на эту регистрацию:
-// builder.Services.AddSingleton<ISmsProvider>(_ =>
-//     SmsRuSmsProvider.FromSettingsFile(new HttpClient()));
+builder.Services.AddSingleton<ISmsProvider>(_ =>
+    TextBeeSmsProvider.FromSettingsFile(new HttpClient()));
 
 builder.Services.AddSingleton<InMemorySmsMessageStore>();
 builder.Services.AddSingleton<LoyaltySmsMessageService>();

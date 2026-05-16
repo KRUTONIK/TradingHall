@@ -42,7 +42,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LoyaltySmsService.Api", "Lo
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LoyaltySmsService.InMemoryDebug", "LoyaltySmsService\LoyaltySmsService.InMemoryDebug\LoyaltySmsService.InMemoryDebug.csproj", "{F5711453-8E1A-9741-80FC-49F604037A1D}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LoyaltySmsService.SmsRu", "LoyaltySmsService\LoyaltySmsService.SmsRu\LoyaltySmsService.SmsRu.csproj", "{36C9365E-3F57-E974-AC35-1A68F058A6B8}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LoyaltySmsService.TextBee", "LoyaltySmsService\LoyaltySmsService.TextBee\LoyaltySmsService.TextBee.csproj", "{36C9365E-3F57-E974-AC35-1A68F058A6B8}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "TradingHallERP.Api", "TradingHallERP\TradingHallERP.Api\TradingHallERP.Api.csproj", "{6AF20D3A-4BDB-EFAC-317E-233BE59D6225}"
 EndProject

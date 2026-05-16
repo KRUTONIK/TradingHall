@@ -3,7 +3,7 @@
     <ProjectReference Include="..\LoyaltySmsService.Abstractions\LoyaltySmsService.Abstractions.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="smsru.appsettings.json" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="textbee.appsettings.json" CopyToOutputDirectory="Always" />
   </ItemGroup>
   <PropertyGroup>
     <TargetFramework>net9.0</TargetFramework>
