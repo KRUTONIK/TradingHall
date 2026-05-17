@@ -17,7 +17,7 @@ internal sealed class CountingCustomersApiClient : ICustomersApiClient
         return Task.FromResult(_customer);
     }
 
-    public Task<IReadOnlyCollection<CustomerHistoryItemModel>> GetHistoryAsync(string phone, string token, CancellationToken cancellationToken)
+    public Task<IReadOnlyCollection<CustomerHistoryItemModel>> GetHistoryAsync(string phone, string token, DateTime? fromUtc, DateTime? toUtc, CancellationToken cancellationToken)
         => Task.FromResult<IReadOnlyCollection<CustomerHistoryItemModel>>(Array.Empty<CustomerHistoryItemModel>());
 
     public Task<OperationMessageModel> RequestPhoneChangeAsync(string oldPhone, string name, string newPhone, string token, CancellationToken cancellationToken)

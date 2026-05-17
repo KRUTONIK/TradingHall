@@ -2,7 +2,6 @@
   <ItemGroup>
     <ProjectReference Include="..\..\..\LoyaltySmsService\LoyaltySmsService.Api\LoyaltySmsService.Api.csproj" />
     <ProjectReference Include="..\..\..\LoyaltySmsService\LoyaltySmsService.Abstractions\LoyaltySmsService.Abstractions.csproj" />
-    <ProjectReference Include="..\..\..\LoyaltySmsService\LoyaltySmsService.InMemoryDebug\LoyaltySmsService.InMemoryDebug.csproj" />
     <ProjectReference Include="..\..\..\LoyaltySmsService\LoyaltySmsService.TextBee\LoyaltySmsService.TextBee.csproj" />
   </ItemGroup>
   <PropertyGroup>

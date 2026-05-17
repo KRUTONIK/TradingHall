@@ -216,7 +216,7 @@ public sealed class OfferService
 
         if (!string.IsNullOrWhiteSpace(request.OwnerCustomerPhone))
         {
-            var phone = request.OwnerCustomerPhone.Trim();
+            var phone = request.OwnerCustomerPhone;
             PhoneValidator.EnsureValid(phone);
             var customer = await _dbContext.Customers.FirstOrDefaultAsync(x => x.Phone == phone && !x.IsDeleted, cancellationToken)
                 ?? throw new NotFoundException("customer_not_found", "Покупатель с указанным телефоном не найден.");

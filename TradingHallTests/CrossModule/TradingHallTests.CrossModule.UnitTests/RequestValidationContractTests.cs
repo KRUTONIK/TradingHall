@@ -28,6 +28,8 @@ public sealed class RequestValidationContractTests
     [InlineData("+7999+001122")]
     [InlineData("+7999000A122")]
     [InlineData("+799900011223344556677")]
+    [InlineData("79990001122")]
+    [InlineData("1234567890")]
     public void Phone_validator_should_reject_invalid_phone_values(string phone)
     {
         Assert.Throws<ValidationExceptionEx>(() => PhoneValidator.EnsureValid(phone));
@@ -35,8 +37,6 @@ public sealed class RequestValidationContractTests
 
     [Theory]
     [InlineData("+79990001122")]
-    [InlineData("79990001122")]
-    [InlineData("1234567890")]
     public void Phone_validator_should_accept_valid_phone_values(string phone)
     {
         PhoneValidator.EnsureValid(phone);

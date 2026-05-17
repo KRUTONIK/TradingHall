@@ -59,6 +59,23 @@ public sealed class DesktopApiRoutingTests
         }, handler.Paths);
     }
 
+    [Fact]
+    public async Task Customers_client_should_pass_history_period_as_query_parameters()
+    {
+        var handler = new CapturingHandler(_ => Json("[]"));
+        var client = new CustomersApiClient(new HttpClient(handler) { BaseAddress = new Uri("http://loyalty/") });
+        var from = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc);
+        var to = new DateTime(2026, 5, 17, 0, 0, 0, DateTimeKind.Utc);
+
+        await client.GetHistoryAsync("+79990001122", "token", from, to, CancellationToken.None);
+
+        Assert.Single(handler.Requests);
+        var uri = handler.Requests[0].RequestUri!;
+        Assert.Equal("/api/customers/%2B79990001122/history", uri.AbsolutePath);
+        Assert.Contains("from=", uri.Query);
+        Assert.Contains("to=", uri.Query);
+    }
+
 
     private static HttpResponseMessage Json(string json)
         => new(HttpStatusCode.OK)

@@ -7,7 +7,7 @@ internal sealed class DesktopReportsApi(DesktopCustomersApi customersApi) : IRep
     public async Task<IReadOnlyCollection<BuyerActivityReportRowModel>> GetBuyerActivityAsync(string token, DateTime? fromUtc, DateTime? toUtc, CancellationToken cancellationToken)
     {
         var customer = await customersApi.GetByPhoneAsync("+79990001122", token, cancellationToken);
-        var history = await customersApi.GetHistoryAsync(customer.Phone, token, cancellationToken);
+        var history = await customersApi.GetHistoryAsync(customer.Phone, token, fromUtc, toUtc, cancellationToken);
         if (fromUtc.HasValue) history = history.Where(x => x.CreatedAt >= fromUtc.Value).ToList();
         if (toUtc.HasValue) history = history.Where(x => x.CreatedAt < toUtc.Value).ToList();
         return new[]

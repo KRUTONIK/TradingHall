@@ -33,10 +33,10 @@ public sealed class CustomersController : ControllerBase
     }
 
     [HttpGet("{phone}/history")]
-    public async Task<IActionResult> History(string phone, CancellationToken cancellationToken)
+    public async Task<IActionResult> History(string phone, [FromQuery] DateTime? from, [FromQuery] DateTime? to, CancellationToken cancellationToken)
     {
         EnsureClientCanRead(phone);
-        return Ok(await _customerService.GetHistoryAsync(phone, cancellationToken));
+        return Ok(await _customerService.GetHistoryAsync(phone, NormalizeUtc(from), NormalizeUtc(to), cancellationToken));
     }
 
     [Authorize(Roles = AppRoles.Client + "," + AppRoles.Manager)]
@@ -57,6 +57,8 @@ public sealed class CustomersController : ControllerBase
         var performedRole = User.FindFirst(ClaimTypes.Role)?.Value ?? "Unknown";
         return Ok(await _customerService.AdjustBalanceAsync(request, performedBy, performedRole, cancellationToken));
     }
+
+    private static DateTime? NormalizeUtc(DateTime? value) => value?.ToUniversalTime();
 
     private void EnsureClientCanRead(string phone)
     {

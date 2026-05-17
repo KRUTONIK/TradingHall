@@ -67,24 +67,31 @@ partial class PersonalOfferEditorForm
         AddLabel("Телефон покупателя", y);
         textBoxOwnerPhone.Location = new Point(18, y + 18);
         textBoxOwnerPhone.Size = new Size(180, 23);
+        textBoxOwnerPhone.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         Controls.Add(textBoxOwnerPhone);
         y += 50;
 
         AddLabel("Промокод купона", y);
         textBoxCode.Location = new Point(18, y + 18);
         textBoxCode.Size = new Size(180, 23);
+        textBoxCode.MaxLength = 40;
+        textBoxCode.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         Controls.Add(textBoxCode);
         y += 50;
 
         AddLabel("Название", y);
         textBoxName.Location = new Point(18, y + 18);
-        textBoxName.Size = new Size(340, 23);
+        textBoxName.Size = new Size(380, 23);
+        textBoxName.MaxLength = 120;
+        textBoxName.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         Controls.Add(textBoxName);
         y += 50;
 
         AddLabel("Описание", y);
         textBoxDescription.Location = new Point(18, y + 18);
-        textBoxDescription.Size = new Size(340, 23);
+        textBoxDescription.Size = new Size(380, 23);
+        textBoxDescription.MaxLength = 500;
+        textBoxDescription.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         Controls.Add(textBoxDescription);
         y += 50;
 
@@ -137,14 +144,16 @@ partial class PersonalOfferEditorForm
 
         AddLabel("Товар", y);
         comboBoxProducts.Location = new Point(18, y + 18);
-        comboBoxProducts.Size = new Size(340, 23);
+        comboBoxProducts.Size = new Size(380, 23);
+        comboBoxProducts.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         comboBoxProducts.DropDownStyle = ComboBoxStyle.DropDownList;
         Controls.Add(comboBoxProducts);
         y += 50;
 
         AddLabel("Категория", y);
         comboBoxCategories.Location = new Point(18, y + 18);
-        comboBoxCategories.Size = new Size(340, 23);
+        comboBoxCategories.Size = new Size(380, 23);
+        comboBoxCategories.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         comboBoxCategories.DropDownStyle = ComboBoxStyle.DropDownList;
         Controls.Add(comboBoxCategories);
         y += 50;
@@ -157,12 +166,15 @@ partial class PersonalOfferEditorForm
         y += 60;
 
         buttonSave.Location = new Point(18, y);
-        buttonSave.Size = new Size(340, 30);
+        buttonSave.Size = new Size(380, 30);
+        buttonSave.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         buttonSave.Text = "Сохранить";
         buttonSave.Click += buttonSave_Click;
         Controls.Add(buttonSave);
 
-        ClientSize = new Size(390, y + 50);
+        AutoScroll = true;
+        MinimumSize = new Size(430, 560);
+        ClientSize = new Size(430, y + 50);
         StartPosition = FormStartPosition.CenterParent;
         Text = "Акция или купон";
         ((System.ComponentModel.ISupportInitialize)numericDiscount).EndInit();

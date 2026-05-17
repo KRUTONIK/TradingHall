@@ -74,6 +74,9 @@ public partial class MainForm : Form
 
     private void InitializeShell()
     {
+        TextBoxInputRestrictions.ApplyRussianPhoneMask(textBoxPurchaseCustomerPhone);
+        TextBoxInputRestrictions.ApplyRussianPhoneMask(textBoxOpsCustomerPhone);
+
         textBoxDeviceCode.Text = _options.WorkstationCode;
         textBoxDeviceCode.ReadOnly = true;
         textBoxWorkstation.Text = _options.WorkstationCode;

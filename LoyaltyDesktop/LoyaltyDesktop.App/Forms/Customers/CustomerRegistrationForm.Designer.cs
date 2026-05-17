@@ -1,7 +1,66 @@
 namespace LoyaltyDesktop.App.Forms.Customers;
+
 partial class CustomerRegistrationForm
 {
-    private System.ComponentModel.IContainer components = null; private TextBox textBoxPhone; private TextBox textBoxName; private Button buttonRegister;
-    protected override void Dispose(bool disposing) { if (disposing && (components != null)) components.Dispose(); base.Dispose(disposing); }
-    private void InitializeComponent() { textBoxPhone = new TextBox(); textBoxName = new TextBox(); buttonRegister = new Button(); SuspendLayout(); Controls.Add(new Label { Text = "Телефон", Location = new Point(18, 18), AutoSize = true }); textBoxPhone.Location = new Point(18, 36); textBoxPhone.Size = new Size(250, 23); Controls.Add(textBoxPhone); Controls.Add(new Label { Text = "Имя", Location = new Point(18, 70), AutoSize = true }); textBoxName.Location = new Point(18, 88); textBoxName.Size = new Size(250, 23); Controls.Add(textBoxName); buttonRegister.Location = new Point(18, 126); buttonRegister.Size = new Size(250, 30); buttonRegister.Text = "Зарегистрировать"; buttonRegister.Click += buttonRegister_Click; Controls.Add(buttonRegister); ClientSize = new Size(290, 176); StartPosition = FormStartPosition.CenterParent; Text = "Регистрация"; ResumeLayout(false); PerformLayout(); }
+    private System.ComponentModel.IContainer components = null!;
+    private TableLayoutPanel tableLayoutRoot = null!;
+    private TextBox textBoxPhone = null!;
+    private TextBox textBoxName = null!;
+    private Button buttonRegister = null!;
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && components is not null)
+        {
+            components.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
+
+    private void InitializeComponent()
+    {
+        components = new System.ComponentModel.Container();
+        tableLayoutRoot = new TableLayoutPanel();
+        textBoxPhone = new TextBox();
+        textBoxName = new TextBox();
+        buttonRegister = new Button();
+        tableLayoutRoot.SuspendLayout();
+        SuspendLayout();
+
+        tableLayoutRoot.ColumnCount = 1;
+        tableLayoutRoot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        tableLayoutRoot.Controls.Add(new Label { Text = "Телефон", Dock = DockStyle.Fill, TextAlign = ContentAlignment.BottomLeft }, 0, 0);
+        tableLayoutRoot.Controls.Add(textBoxPhone, 0, 1);
+        tableLayoutRoot.Controls.Add(new Label { Text = "Имя", Dock = DockStyle.Fill, TextAlign = ContentAlignment.BottomLeft }, 0, 2);
+        tableLayoutRoot.Controls.Add(textBoxName, 0, 3);
+        tableLayoutRoot.Controls.Add(buttonRegister, 0, 4);
+        tableLayoutRoot.Dock = DockStyle.Fill;
+        tableLayoutRoot.Padding = new Padding(18);
+        tableLayoutRoot.RowCount = 5;
+        tableLayoutRoot.RowStyles.Add(new RowStyle(SizeType.Absolute, 22F));
+        tableLayoutRoot.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
+        tableLayoutRoot.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
+        tableLayoutRoot.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
+        tableLayoutRoot.RowStyles.Add(new RowStyle(SizeType.Absolute, 42F));
+        Controls.Add(tableLayoutRoot);
+
+        textBoxPhone.Dock = DockStyle.Fill;
+        textBoxName.Dock = DockStyle.Fill;
+        textBoxName.MaxLength = 120;
+
+        buttonRegister.Dock = DockStyle.Fill;
+        buttonRegister.Text = "Зарегистрировать";
+        buttonRegister.Click += buttonRegister_Click;
+
+        AutoScaleDimensions = new SizeF(7F, 15F);
+        AutoScaleMode = AutoScaleMode.Font;
+        ClientSize = new Size(330, 190);
+        MinimumSize = new Size(310, 190);
+        StartPosition = FormStartPosition.CenterParent;
+        Text = "Регистрация";
+        tableLayoutRoot.ResumeLayout(false);
+        tableLayoutRoot.PerformLayout();
+        ResumeLayout(false);
+    }
 }

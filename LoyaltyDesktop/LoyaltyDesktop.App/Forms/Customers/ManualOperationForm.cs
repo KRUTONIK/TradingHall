@@ -9,6 +9,7 @@ public partial class ManualOperationForm : Form
     {
         _customerCardService = customerCardService;
         InitializeComponent();
+        TextBoxInputRestrictions.ApplyRussianPhoneMask(textBoxPhone);
         if (currentCustomer is not null)
         {
             textBoxPhone.Text = currentCustomer.Phone;

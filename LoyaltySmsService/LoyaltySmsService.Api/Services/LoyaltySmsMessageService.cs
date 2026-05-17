@@ -1,28 +1,15 @@
 using LoyaltySmsService.Abstractions;
 using LoyaltySmsService.Api.Models;
-using LoyaltySmsService.Api.Storage;
 
 namespace LoyaltySmsService.Api.Services;
 
 public sealed class LoyaltySmsMessageService
 {
     private readonly ISmsProvider _smsProvider;
-    private readonly InMemorySmsMessageStore _store;
 
-    public LoyaltySmsMessageService(ISmsProvider smsProvider, InMemorySmsMessageStore store)
+    public LoyaltySmsMessageService(ISmsProvider smsProvider)
     {
         _smsProvider = smsProvider;
-        _store = store;
-    }
-
-    public Task<IReadOnlyCollection<SmsMessage>> GetHistoryAsync(CancellationToken cancellationToken)
-    {
-        return _store.GetAllAsync(cancellationToken);
-    }
-
-    public Task ClearHistoryAsync(CancellationToken cancellationToken)
-    {
-        return _store.ClearAsync(cancellationToken);
     }
 
     public Task<SendSmsResponse> SendCodeAsync(SendCodeRequest request, CancellationToken cancellationToken)
@@ -53,18 +40,6 @@ public sealed class LoyaltySmsMessageService
             cancellationToken);
 
         var status = result.Success ? "sent" : "failed";
-        await _store.AddAsync(
-            new SmsMessage(
-                DateTime.UtcNow,
-                normalizedPhone,
-                normalizedType,
-                normalizedText,
-                code,
-                result.Provider,
-                status,
-                result.ProviderMessageId,
-                result.ErrorMessage),
-            cancellationToken);
 
         return new SendSmsResponse(
             status,

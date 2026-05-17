@@ -18,8 +18,15 @@ internal sealed class DesktopCustomersApi : ICustomersApiClient
     public Task<CustomerCardModel> GetByPhoneAsync(string phone, string token, CancellationToken cancellationToken)
         => Task.FromResult(_customers.SingleOrDefault(x => x.Phone == phone) ?? throw new InvalidOperationException("customer_not_found"));
 
-    public Task<IReadOnlyCollection<CustomerHistoryItemModel>> GetHistoryAsync(string phone, string token, CancellationToken cancellationToken)
-        => Task.FromResult<IReadOnlyCollection<CustomerHistoryItemModel>>(_history.TryGetValue(phone, out var items) ? items : Array.Empty<CustomerHistoryItemModel>());
+    public Task<IReadOnlyCollection<CustomerHistoryItemModel>> GetHistoryAsync(string phone, string token, DateTime? fromUtc, DateTime? toUtc, CancellationToken cancellationToken)
+    {
+        IEnumerable<CustomerHistoryItemModel> items = _history.TryGetValue(phone, out var stored) ? stored : Array.Empty<CustomerHistoryItemModel>();
+        if (fromUtc.HasValue)
+            items = items.Where(x => x.CreatedAt >= fromUtc.Value);
+        if (toUtc.HasValue)
+            items = items.Where(x => x.CreatedAt < toUtc.Value);
+        return Task.FromResult<IReadOnlyCollection<CustomerHistoryItemModel>>(items.ToList());
+    }
 
     public Task<OperationMessageModel> RequestPhoneChangeAsync(string oldPhone, string name, string newPhone, string token, CancellationToken cancellationToken)
     {

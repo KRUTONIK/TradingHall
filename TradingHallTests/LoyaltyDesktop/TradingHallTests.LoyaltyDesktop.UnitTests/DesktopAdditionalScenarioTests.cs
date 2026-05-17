@@ -45,8 +45,6 @@ public sealed class DesktopAdditionalScenarioTests
 
     [Theory]
     [InlineData("+79990001122")]
-    [InlineData("89990001122")]
-    [InlineData("  +79990001122  ")]
     public void InputValidator_should_accept_valid_phone_shapes(string phone)
     {
         new InputValidator().ValidatePhone(phone);
@@ -57,6 +55,8 @@ public sealed class DesktopAdditionalScenarioTests
     [InlineData("12345")]
     [InlineData("7999+001122")]
     [InlineData("+7999 001122")]
+    [InlineData("89990001122")]
+    [InlineData("  +79990001122  ")]
     public void InputValidator_should_reject_invalid_phone_shapes(string phone)
     {
         var ex = Assert.Throws<DesktopApiException>(() => new InputValidator().ValidatePhone(phone));

@@ -206,9 +206,49 @@ partial class MainForm
         dataGridViewInactiveOffers.Location = new Point(12, 382); dataGridViewInactiveOffers.Size = new Size(1120, 260); dataGridViewInactiveOffers.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill; tabPageOffers.Controls.Add(dataGridViewInactiveOffers);
         textBoxOffersStatus.Location = new Point(12, 650); textBoxOffersStatus.Size = new Size(1120, 45); textBoxOffersStatus.Multiline = true; textBoxOffersStatus.ReadOnly = true; tabPageOffers.Controls.Add(textBoxOffersStatus);
 
+
+        labelCurrentRole.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        buttonSwitchUser.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        tabControlMain.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+
+        textBoxPurchaseCustomerPhone.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+        labelPurchaseCustomerInfo.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        labelWorkstationStatus.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        labelQueueStatus.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        labelIncomingPurchase.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        dataGridViewReceiptItems.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left;
+        textBoxDeviceCode.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+        textBoxCouponCode.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+        numericRequestedBonuses.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+        labelCurrentReceipt.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        textBoxTerminal.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
+        textBoxOperationResult.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        textBoxWorkstation.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+        buttonEnsureWorkstation.Anchor = AnchorStyles.Top | AnchorStyles.Right;
+
+        textBoxOpsCustomerPhone.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+        labelOpsCustomerInfo.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        textBoxOpsSummary.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+
+        dataGridViewReports.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        textBoxReportsStatus.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+
+        dataGridViewActiveOffers.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
+        dataGridViewInactiveOffers.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        textBoxOffersStatus.Anchor = AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+
+        textBoxPurchaseCustomerPhone.MaxLength = 12;
+        textBoxOpsCustomerPhone.MaxLength = 12;
+        textBoxCouponCode.MaxLength = 40;
+        textBoxWorkstation.MaxLength = 40;
+        dateTimeReportFrom.Format = DateTimePickerFormat.Short;
+        dateTimeReportTo.Format = DateTimePickerFormat.Short;
+        numericRequestedBonuses.Minimum = 0;
+
         AutoScaleDimensions = new SizeF(7F, 15F);
         AutoScaleMode = AutoScaleMode.Font;
         ClientSize = new Size(1180, 782);
+        MinimumSize = new Size(960, 650);
         StartPosition = FormStartPosition.CenterScreen;
         Text = "Рабочее место программы лояльности";
         ((System.ComponentModel.ISupportInitialize)dataGridViewReceiptItems).EndInit();

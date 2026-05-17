@@ -80,9 +80,7 @@ public partial class MainForm
             if (_currentCustomer is null)
                 _currentCustomer = await _customerCardService.SearchAsync(textBoxOpsCustomerPhone.Text.Trim(), CancellationToken.None);
 
-            var history = await _customerCardService.GetHistoryAsync(_currentCustomer.Phone, CancellationToken.None);
-            var offers = await _customerCardService.GetCouponsAsync(_currentCustomer.Phone, CancellationToken.None);
-            using var form = new CustomerHistoryForm(_currentCustomer, history, offers);
+            using var form = new CustomerHistoryForm(_currentCustomer, _customerCardService);
             form.ShowDialog(this);
         });
     }

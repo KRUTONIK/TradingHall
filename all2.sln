@@ -1,6 +1,6 @@
 Microsoft Visual Studio Solution File, Format Version 12.00
-# Visual Studio Version 17
-VisualStudioVersion = 17.5.2.0
+# Visual Studio Version 18
+VisualStudioVersion = 18.5.11716.220 stable
 MinimumVisualStudioVersion = 10.0.40219.1
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "CashDeskDesktop", "CashDeskDesktop", "{E480E75D-1456-706F-8603-13BFE2F649FF}"
 EndProject
@@ -39,8 +39,6 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LoyaltySmsService.Abstractions", "LoyaltySmsService\LoyaltySmsService.Abstractions\LoyaltySmsService.Abstractions.csproj", "{D73DC6D9-16B0-EB3B-80C9-241D4B077F08}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LoyaltySmsService.Api", "LoyaltySmsService\LoyaltySmsService.Api\LoyaltySmsService.Api.csproj", "{21A63B83-69D9-2096-7889-EFC3BF5C49AB}"
-EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LoyaltySmsService.InMemoryDebug", "LoyaltySmsService\LoyaltySmsService.InMemoryDebug\LoyaltySmsService.InMemoryDebug.csproj", "{F5711453-8E1A-9741-80FC-49F604037A1D}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "LoyaltySmsService.TextBee", "LoyaltySmsService\LoyaltySmsService.TextBee\LoyaltySmsService.TextBee.csproj", "{36C9365E-3F57-E974-AC35-1A68F058A6B8}"
 EndProject
@@ -154,10 +152,6 @@ Global
 		{21A63B83-69D9-2096-7889-EFC3BF5C49AB}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{21A63B83-69D9-2096-7889-EFC3BF5C49AB}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{21A63B83-69D9-2096-7889-EFC3BF5C49AB}.Release|Any CPU.Build.0 = Release|Any CPU
-		{F5711453-8E1A-9741-80FC-49F604037A1D}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{F5711453-8E1A-9741-80FC-49F604037A1D}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{F5711453-8E1A-9741-80FC-49F604037A1D}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{F5711453-8E1A-9741-80FC-49F604037A1D}.Release|Any CPU.Build.0 = Release|Any CPU
 		{36C9365E-3F57-E974-AC35-1A68F058A6B8}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{36C9365E-3F57-E974-AC35-1A68F058A6B8}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{36C9365E-3F57-E974-AC35-1A68F058A6B8}.Release|Any CPU.ActiveCfg = Release|Any CPU
@@ -266,7 +260,6 @@ Global
 		{B18D5789-9351-606A-5572-641CF8258D28} = {C49F1895-1417-9CAF-18C6-0265217F012B}
 		{D73DC6D9-16B0-EB3B-80C9-241D4B077F08} = {7BDF316F-292B-7686-553C-8C70C57AA032}
 		{21A63B83-69D9-2096-7889-EFC3BF5C49AB} = {7BDF316F-292B-7686-553C-8C70C57AA032}
-		{F5711453-8E1A-9741-80FC-49F604037A1D} = {7BDF316F-292B-7686-553C-8C70C57AA032}
 		{36C9365E-3F57-E974-AC35-1A68F058A6B8} = {7BDF316F-292B-7686-553C-8C70C57AA032}
 		{6AF20D3A-4BDB-EFAC-317E-233BE59D6225} = {5650444A-C3F3-6463-4DF1-71FEFDECB6F1}
 		{9680C3B4-2A34-974A-A89E-8B9B1EECB283} = {5650444A-C3F3-6463-4DF1-71FEFDECB6F1}

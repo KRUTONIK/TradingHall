@@ -1,8 +1,11 @@
+using System.Text.RegularExpressions;
 
 namespace LoyaltyDesktop.Core.Validation;
 
 public sealed class InputValidator
 {
+    private static readonly Regex PhoneRegex = new(@"^\+7\d{10}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
     public void ValidateLogin(string login, string password)
     {
         if (string.IsNullOrWhiteSpace(login) || string.IsNullOrWhiteSpace(password))
@@ -15,43 +18,35 @@ public sealed class InputValidator
             throw new DesktopApiException("validation_failed", "Телефон обязателен.");
 
         var trimmed = phone.Trim();
-        if (trimmed.Length < 10 || trimmed.Length > 20)
-            throw new DesktopApiException("validation_failed", "Телефон должен содержать от 10 до 20 символов.");
-
-        for (var i = 0; i < trimmed.Length; i++)
-        {
-            var ch = trimmed[i];
-            if (char.IsDigit(ch)) continue;
-            if (ch == '+' && i == 0) continue;
-            throw new DesktopApiException("validation_failed", "Телефон может содержать только цифры и знак + в начале.");
-        }
+        if (!string.Equals(trimmed, phone, StringComparison.Ordinal) || !PhoneRegex.IsMatch(trimmed))
+            throw new DesktopApiException("validation_failed", "Телефон должен быть указан в формате +79990001122.");
     }
 
     public void ValidateCustomerRegistration(string phone, string name)
     {
         ValidatePhone(phone);
-        if (string.IsNullOrWhiteSpace(name))
-            throw new DesktopApiException("validation_failed", "Имя обязательно.");
+        ValidateRequired(name, "Имя обязательно.");
     }
 
     public void ValidateCustomerRecovery(string oldPhone, string name, string newPhone)
     {
         ValidatePhone(oldPhone);
         ValidatePhone(newPhone);
-        if (string.IsNullOrWhiteSpace(name))
-            throw new DesktopApiException("validation_failed", "Имя обязательно.");
+        ValidateRequired(name, "Имя обязательно.");
     }
 
     public void ValidateConfirmationCode(string code)
     {
-        if (string.IsNullOrWhiteSpace(code))
-            throw new DesktopApiException("validation_failed", "Код подтверждения обязателен.");
+        ValidateRequired(code, "Код подтверждения обязателен.");
     }
 
-    public void ValidateLoyaltyCalculation(string deviceCode, decimal initialAmount, decimal requestedBonuses, IReadOnlyCollection<PurchaseItemInput> items)
+    public void ValidateLoyaltyCalculation(string deviceCode, decimal initialAmount, decimal requestedBonuses, IReadOnlyCollection<PurchaseItemInput> items, string? customerPhone = null, string? workstationCode = null)
     {
-        if (string.IsNullOrWhiteSpace(deviceCode))
-            throw new DesktopApiException("validation_failed", "Нужно указать код устройства.");
+        ValidateRequired(deviceCode, "Нужно указать код устройства.");
+        if (!string.IsNullOrWhiteSpace(workstationCode))
+            ValidateRequired(workstationCode, "Нужно указать код рабочего места.");
+        if (!string.IsNullOrWhiteSpace(customerPhone))
+            ValidatePhone(customerPhone);
         if (initialAmount <= 0)
             throw new DesktopApiException("validation_failed", "Сумма чека должна быть больше нуля.");
         if (requestedBonuses < 0)
@@ -71,16 +66,13 @@ public sealed class InputValidator
         ValidatePhone(phone);
         if (delta == 0)
             throw new DesktopApiException("validation_failed", "Изменение бонусного баланса не может быть нулевым.");
-        if (string.IsNullOrWhiteSpace(reason))
-            throw new DesktopApiException("validation_failed", "Нужно указать причину ручной операции.");
+        ValidateRequired(reason, "Нужно указать причину ручной операции.");
     }
 
     public void ValidateOffer(PersonalOfferModel offer)
     {
-        if (string.IsNullOrWhiteSpace(offer.Name))
-            throw new DesktopApiException("validation_failed", "Название акции или купона обязательно.");
-        if (offer.EndDate <= offer.StartDate)
-            throw new DesktopApiException("validation_failed", "Дата окончания должна быть позже даты начала.");
+        ValidateRequired(offer.Name, "Название акции или купона обязательно.");
+        ValidatePeriod(offer.StartDate, offer.EndDate, "Дата окончания должна быть позже даты начала.");
         ValidateType(offer.StatusType, "Статус", "Active", "Archived");
         ValidateType(offer.DiscountType, "Тип скидки", "Fixed", "Percent");
         ValidateType(offer.BonusAccrualType, "Тип бонусов", "Fixed", "Percent");
@@ -94,8 +86,7 @@ public sealed class InputValidator
                        || !string.IsNullOrWhiteSpace(offer.OwnerCustomerPhone);
         if (isCoupon)
         {
-            if (string.IsNullOrWhiteSpace(offer.Code))
-                throw new DesktopApiException("validation_failed", "Для купона нужно указать промокод.");
+            ValidateRequired(offer.Code, "Для купона нужно указать промокод.");
             if (!offer.OwnerCustomerId.HasValue && string.IsNullOrWhiteSpace(offer.OwnerCustomerPhone))
                 throw new DesktopApiException("validation_failed", "Для купона нужно указать телефон покупателя.");
             if (offer.OwnerCustomerId is <= 0)
@@ -109,9 +100,21 @@ public sealed class InputValidator
     }
 
     public void ValidateReportPeriod(DateTime from, DateTime to)
+        => ValidatePeriod(from, to, "Дата окончания периода должна быть позже даты начала.");
+
+    public void ValidateHistoryPeriod(DateTime from, DateTime to)
+        => ValidatePeriod(from, to, "Дата окончания истории должна быть позже даты начала.");
+
+    public void ValidateRequired(string? value, string message)
     {
-        if (to < from)
-            throw new DesktopApiException("validation_failed", "Дата окончания периода не может быть раньше даты начала.");
+        if (string.IsNullOrWhiteSpace(value))
+            throw new DesktopApiException("validation_failed", message);
+    }
+
+    private static void ValidatePeriod(DateTime from, DateTime to, string message)
+    {
+        if (to <= from)
+            throw new DesktopApiException("validation_failed", message);
     }
 
     private static void ValidateType(string value, string caption, params string[] allowed)

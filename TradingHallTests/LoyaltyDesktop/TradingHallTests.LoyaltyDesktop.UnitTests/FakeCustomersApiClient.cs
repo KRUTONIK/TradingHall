@@ -16,7 +16,7 @@ internal sealed class FakeCustomersApiClient : ICustomersApiClient
     public Task<CustomerCardModel> GetByPhoneAsync(string phone, string token, CancellationToken cancellationToken)
         => Task.FromResult(phone == Customer.Phone ? Customer : throw new InvalidOperationException("customer_not_found"));
 
-    public Task<IReadOnlyCollection<CustomerHistoryItemModel>> GetHistoryAsync(string phone, string token, CancellationToken cancellationToken)
+    public Task<IReadOnlyCollection<CustomerHistoryItemModel>> GetHistoryAsync(string phone, string token, DateTime? fromUtc, DateTime? toUtc, CancellationToken cancellationToken)
         => Task.FromResult<IReadOnlyCollection<CustomerHistoryItemModel>>(History);
 
     public Task<OperationMessageModel> RequestPhoneChangeAsync(string oldPhone, string name, string newPhone, string token, CancellationToken cancellationToken)

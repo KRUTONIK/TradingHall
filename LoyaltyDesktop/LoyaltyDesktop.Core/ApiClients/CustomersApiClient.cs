@@ -16,10 +16,10 @@ public sealed class CustomersApiClient : ICustomersApiClient
         return await (await _client.GetAsync($"api/customers/by-phone/{Uri.EscapeDataString(phone)}", cancellationToken)).ReadOrThrowAsync<CustomerCardModel>();
     }
 
-    public async Task<IReadOnlyCollection<CustomerHistoryItemModel>> GetHistoryAsync(string phone, string token, CancellationToken cancellationToken)
+    public async Task<IReadOnlyCollection<CustomerHistoryItemModel>> GetHistoryAsync(string phone, string token, DateTime? fromUtc, DateTime? toUtc, CancellationToken cancellationToken)
     {
         _client.SetBearer(token);
-        return await (await _client.GetAsync($"api/customers/{Uri.EscapeDataString(phone)}/history", cancellationToken)).ReadOrThrowAsync<List<CustomerHistoryItemModel>>();
+        return await (await _client.GetAsync(BuildHistoryUrl(phone, fromUtc, toUtc), cancellationToken)).ReadOrThrowAsync<List<CustomerHistoryItemModel>>();
     }
 
     public async Task<OperationMessageModel> RequestPhoneChangeAsync(string oldPhone, string name, string newPhone, string token, CancellationToken cancellationToken)
@@ -44,5 +44,14 @@ public sealed class CustomersApiClient : ICustomersApiClient
     {
         _client.SetBearer(token);
         return await (await _client.PostAsJsonAsync("api/customers/adjust-balance", new { phone, delta, reason }, cancellationToken)).ReadOrThrowAsync<CustomerCardModel>();
+    }
+
+    private static string BuildHistoryUrl(string phone, DateTime? fromUtc, DateTime? toUtc)
+    {
+        var path = $"api/customers/{Uri.EscapeDataString(phone)}/history";
+        var query = new List<string>();
+        if (fromUtc.HasValue) query.Add($"from={Uri.EscapeDataString(fromUtc.Value.ToString("O"))}");
+        if (toUtc.HasValue) query.Add($"to={Uri.EscapeDataString(toUtc.Value.ToString("O"))}");
+        return query.Count == 0 ? path : $"{path}?{string.Join("&", query)}";
     }
 }

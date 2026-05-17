@@ -25,8 +25,13 @@ public partial class PersonalOfferEditorForm : Form
         comboBoxCategories.DisplayMember = "Name";
         comboBoxCategories.ValueMember = "Id";
 
+        TextBoxInputRestrictions.ApplyRussianPhoneMask(textBoxOwnerPhone);
+
         comboBoxOfferKind.SelectedIndexChanged += (_, __) => UpdateOfferKindState();
         comboBoxApplicability.SelectedIndexChanged += (_, __) => UpdateApplicabilityState();
+        comboBoxDiscountType.SelectedIndexChanged += (_, __) => UpdateNumericLimits();
+        comboBoxBonusType.SelectedIndexChanged += (_, __) => UpdateNumericLimits();
+        dateTimeStart.ValueChanged += (_, __) => UpdateDateLimits();
 
         comboBoxOfferKind.SelectedIndex = 0;
         comboBoxStatus.SelectedIndex = 0;
@@ -58,6 +63,8 @@ public partial class PersonalOfferEditorForm : Form
 
         UpdateOfferKindState();
         UpdateApplicabilityState();
+        UpdateNumericLimits();
+        UpdateDateLimits();
     }
 
     private void buttonSave_Click(object sender, EventArgs e)
@@ -116,6 +123,28 @@ public partial class PersonalOfferEditorForm : Form
         {
             textBoxOwnerPhone.Clear();
             textBoxCode.Clear();
+        }
+    }
+
+    private void UpdateNumericLimits()
+    {
+        ConfigureNumericLimit(numericDiscount, FromDiscountTypeText(comboBoxDiscountType.Text));
+        ConfigureNumericLimit(numericBonus, FromBonusTypeText(comboBoxBonusType.Text));
+    }
+
+    private static void ConfigureNumericLimit(NumericUpDown control, string type)
+    {
+        control.Minimum = 0;
+        control.Maximum = type == "Percent" ? 100 : 1000000;
+        if (control.Value > control.Maximum)
+            control.Value = control.Maximum;
+    }
+
+    private void UpdateDateLimits()
+    {
+        if (dateTimeEnd.Value <= dateTimeStart.Value)
+        {
+            dateTimeEnd.Value = dateTimeStart.Value.Date.AddDays(1);
         }
     }
 

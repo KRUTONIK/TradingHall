@@ -57,7 +57,7 @@ public sealed record CreateOfferRequest(
 
             if (!string.IsNullOrWhiteSpace(OwnerCustomerPhone))
             {
-                PhoneValidator.EnsureValid(OwnerCustomerPhone.Trim());
+                PhoneValidator.EnsureValid(OwnerCustomerPhone);
             }
         }
 

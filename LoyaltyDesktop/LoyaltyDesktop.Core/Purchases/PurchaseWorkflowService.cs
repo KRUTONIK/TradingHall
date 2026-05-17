@@ -26,13 +26,13 @@ public sealed class PurchaseWorkflowService
 
     public Task<PurchaseLoyaltyResultModel> CalculatePurchaseAsync(string deviceCode, string? customerPhone, decimal initialAmount, string? couponCode, decimal requestedBonuses, IReadOnlyCollection<PurchaseItemInput> items, CancellationToken ct)
     {
-        _validator.ValidateLoyaltyCalculation(deviceCode, initialAmount, requestedBonuses, items);
+        _validator.ValidateLoyaltyCalculation(deviceCode, initialAmount, requestedBonuses, items, customerPhone, _options.WorkstationCode);
         return _salesApi.CalculateAsync(new CalculatePurchaseRequestModel(deviceCode, customerPhone, initialAmount, couponCode, requestedBonuses, _options.WorkstationCode, items), Token(), ct);
     }
 
     public Task<PurchaseLoyaltyResultModel> CalculateAsync(CalculatePurchaseRequestModel request, CancellationToken ct)
     {
-        _validator.ValidateLoyaltyCalculation(request.DeviceCode, request.InitialAmount, request.RequestedBonuses, request.Items);
+        _validator.ValidateLoyaltyCalculation(request.DeviceCode, request.InitialAmount, request.RequestedBonuses, request.Items, request.CustomerPhone, request.WorkstationCode);
         return _salesApi.CalculateAsync(request, Token(), ct);
     }
 

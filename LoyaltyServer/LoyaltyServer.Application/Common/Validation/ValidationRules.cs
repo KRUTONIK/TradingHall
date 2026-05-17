@@ -44,6 +44,14 @@ public static class ValidationRules
         }
     }
 
+    public static void DateRange(DateTime? fromUtc, DateTime? toUtc, string message)
+    {
+        if (fromUtc.HasValue && toUtc.HasValue && toUtc.Value <= fromUtc.Value)
+        {
+            throw new ValidationExceptionEx(message);
+        }
+    }
+
     public static void OneOf(string? value, string fieldName, params string[] allowed)
     {
         if (string.IsNullOrWhiteSpace(value) || !allowed.Contains(value, StringComparer.OrdinalIgnoreCase))

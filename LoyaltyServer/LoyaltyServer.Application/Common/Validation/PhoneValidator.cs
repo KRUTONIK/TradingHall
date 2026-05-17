@@ -1,9 +1,12 @@
+using System.Text.RegularExpressions;
 using LoyaltyServer.Application.Common.Exceptions;
 
 namespace LoyaltyServer.Application.Common.Validation;
 
 public static class PhoneValidator
 {
+    private static readonly Regex PhoneRegex = new(@"^\+7\d{10}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
     public static void EnsureValid(string phone)
     {
         if (string.IsNullOrWhiteSpace(phone))
@@ -12,18 +15,9 @@ public static class PhoneValidator
         }
 
         var normalized = phone.Trim();
-        if (normalized.Length < 10 || normalized.Length > 20)
+        if (!string.Equals(normalized, phone, StringComparison.Ordinal) || !PhoneRegex.IsMatch(normalized))
         {
-            throw new ValidationExceptionEx("Номер телефона должен содержать от 10 до 20 символов.");
-        }
-
-        for (var i = 0; i < normalized.Length; i++)
-        {
-            var ch = normalized[i];
-            if (!char.IsDigit(ch) && !(i == 0 && ch == '+'))
-            {
-                throw new ValidationExceptionEx("Номер телефона может содержать только цифры и знак '+' в начале.");
-            }
+            throw new ValidationExceptionEx("Номер телефона должен быть указан в формате +79990001122.");
         }
     }
 }

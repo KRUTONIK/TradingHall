@@ -349,6 +349,72 @@ public sealed class LoyaltyServerAdditionalServiceTests
         Assert.Equal("customer_not_found", ex.Code);
     }
 
+
+    [Fact]
+    public async Task GetHistory_should_filter_ledger_operations_by_requested_period()
+    {
+        await using var db = CreateDb();
+        var start = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc);
+        var end = new DateTime(2026, 5, 10, 0, 0, 0, DateTimeKind.Utc);
+        db.Customers.Add(new Customer { Id = 1, Phone = "+79990002022", Name = "Иван", BonusBalance = 100m, CreatedAt = DateTime.UtcNow });
+        db.BonusOperations.AddRange(
+            new BonusOperation
+            {
+                Id = Guid.NewGuid(),
+                CustomerId = 1,
+                OperationType = "ManualAccrual",
+                Amount = 10m,
+                BalanceBefore = 90m,
+                BalanceAfter = 100m,
+                Source = "ManualAdjustment",
+                Description = "В периоде",
+                CreatedAt = start.AddDays(2)
+            },
+            new BonusOperation
+            {
+                Id = Guid.NewGuid(),
+                CustomerId = 1,
+                OperationType = "ManualAccrual",
+                Amount = 99m,
+                BalanceBefore = 1m,
+                BalanceAfter = 100m,
+                Source = "ManualAdjustment",
+                Description = "Вне периода",
+                CreatedAt = start.AddDays(-1)
+            });
+        await db.SaveChangesAsync();
+        var service = CreateCustomerService(db);
+
+        var history = await service.GetHistoryAsync("+79990002022", start, end, CancellationToken.None);
+
+        var item = Assert.Single(history);
+        Assert.Equal("В периоде", item.Description);
+    }
+
+    [Fact]
+    public async Task GetHistory_should_reject_invalid_period()
+    {
+        await using var db = CreateDb();
+        db.Customers.Add(new Customer { Id = 1, Phone = "+79990002023", Name = "Иван", CreatedAt = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+        var service = CreateCustomerService(db);
+        var date = new DateTime(2026, 5, 1, 0, 0, 0, DateTimeKind.Utc);
+
+        await Assert.ThrowsAsync<ValidationExceptionEx>(() => service.GetHistoryAsync("+79990002023", date, date, CancellationToken.None));
+    }
+
+    [Theory]
+    [InlineData("+7")]
+    [InlineData("79990001122")]
+    [InlineData("+7999000112")]
+    public async Task Customer_requests_should_reject_phone_outside_program_format(string phone)
+    {
+        await using var db = CreateDb();
+        var service = CreateCustomerService(db);
+
+        await Assert.ThrowsAsync<ValidationExceptionEx>(() => service.GetByPhoneAsync(phone, CancellationToken.None));
+    }
+
     private static LoyaltyDbContext CreateDb()
     {
         var options = new DbContextOptionsBuilder<LoyaltyDbContext>()

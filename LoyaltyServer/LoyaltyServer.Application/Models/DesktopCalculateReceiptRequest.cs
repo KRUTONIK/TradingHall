@@ -21,7 +21,7 @@ public sealed record DesktopCalculateReceiptRequest(
 
         if (!string.IsNullOrWhiteSpace(CustomerPhone))
         {
-            PhoneValidator.EnsureValid(CustomerPhone.Trim());
+            PhoneValidator.EnsureValid(CustomerPhone);
         }
 
         if (Items is null || Items.Count == 0)

@@ -1,7 +1,94 @@
 namespace LoyaltyDesktop.App.Forms.Customers;
+
 partial class CustomerRecoveryForm
 {
-    private System.ComponentModel.IContainer components = null; private TextBox textBoxOldPhone; private TextBox textBoxName; private TextBox textBoxNewPhone; private TextBox textBoxCode; private Button buttonRequestCode; private Button buttonConfirm; private Label labelStatus;
-    protected override void Dispose(bool disposing) { if (disposing && (components != null)) components.Dispose(); base.Dispose(disposing); }
-    private void InitializeComponent() { textBoxOldPhone = new TextBox(); textBoxName = new TextBox(); textBoxNewPhone = new TextBox(); textBoxCode = new TextBox(); buttonRequestCode = new Button(); buttonConfirm = new Button(); labelStatus = new Label(); SuspendLayout(); Controls.Add(new Label { Text = "Старый номер", Location = new Point(18, 18), AutoSize = true }); textBoxOldPhone.Location = new Point(18, 36); textBoxOldPhone.Size = new Size(260, 23); Controls.Add(textBoxOldPhone); Controls.Add(new Label { Text = "Имя", Location = new Point(18, 68), AutoSize = true }); textBoxName.Location = new Point(18, 86); textBoxName.Size = new Size(260, 23); Controls.Add(textBoxName); Controls.Add(new Label { Text = "Новый номер", Location = new Point(18, 118), AutoSize = true }); textBoxNewPhone.Location = new Point(18, 136); textBoxNewPhone.Size = new Size(260, 23); Controls.Add(textBoxNewPhone); buttonRequestCode.Location = new Point(18, 170); buttonRequestCode.Size = new Size(260, 28); buttonRequestCode.Text = "Запросить SMS-код"; buttonRequestCode.Click += buttonRequestCode_Click; Controls.Add(buttonRequestCode); Controls.Add(new Label { Text = "Код подтверждения", Location = new Point(18, 208), AutoSize = true }); textBoxCode.Location = new Point(18, 226); textBoxCode.Size = new Size(260, 23); Controls.Add(textBoxCode); buttonConfirm.Location = new Point(18, 260); buttonConfirm.Size = new Size(260, 28); buttonConfirm.Text = "Подтвердить"; buttonConfirm.Click += buttonConfirm_Click; Controls.Add(buttonConfirm); labelStatus.Location = new Point(18, 298); labelStatus.Size = new Size(260, 40); Controls.Add(labelStatus); ClientSize = new Size(300, 350); StartPosition = FormStartPosition.CenterParent; Text = "Восстановление доступа"; ResumeLayout(false); PerformLayout(); }
+    private System.ComponentModel.IContainer components = null!;
+    private TableLayoutPanel tableLayoutRoot = null!;
+    private TextBox textBoxOldPhone = null!;
+    private TextBox textBoxName = null!;
+    private TextBox textBoxNewPhone = null!;
+    private TextBox textBoxCode = null!;
+    private Button buttonRequestCode = null!;
+    private Button buttonConfirm = null!;
+    private Label labelStatus = null!;
+
+    protected override void Dispose(bool disposing)
+    {
+        if (disposing && components is not null)
+        {
+            components.Dispose();
+        }
+
+        base.Dispose(disposing);
+    }
+
+    private void InitializeComponent()
+    {
+        components = new System.ComponentModel.Container();
+        tableLayoutRoot = new TableLayoutPanel();
+        textBoxOldPhone = new TextBox();
+        textBoxName = new TextBox();
+        textBoxNewPhone = new TextBox();
+        textBoxCode = new TextBox();
+        buttonRequestCode = new Button();
+        buttonConfirm = new Button();
+        labelStatus = new Label();
+        tableLayoutRoot.SuspendLayout();
+        SuspendLayout();
+
+        tableLayoutRoot.ColumnCount = 1;
+        tableLayoutRoot.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100F));
+        tableLayoutRoot.Controls.Add(new Label { Text = "Старый номер", Dock = DockStyle.Fill, TextAlign = ContentAlignment.BottomLeft }, 0, 0);
+        tableLayoutRoot.Controls.Add(textBoxOldPhone, 0, 1);
+        tableLayoutRoot.Controls.Add(new Label { Text = "Имя", Dock = DockStyle.Fill, TextAlign = ContentAlignment.BottomLeft }, 0, 2);
+        tableLayoutRoot.Controls.Add(textBoxName, 0, 3);
+        tableLayoutRoot.Controls.Add(new Label { Text = "Новый номер", Dock = DockStyle.Fill, TextAlign = ContentAlignment.BottomLeft }, 0, 4);
+        tableLayoutRoot.Controls.Add(textBoxNewPhone, 0, 5);
+        tableLayoutRoot.Controls.Add(buttonRequestCode, 0, 6);
+        tableLayoutRoot.Controls.Add(new Label { Text = "Код подтверждения", Dock = DockStyle.Fill, TextAlign = ContentAlignment.BottomLeft }, 0, 7);
+        tableLayoutRoot.Controls.Add(textBoxCode, 0, 8);
+        tableLayoutRoot.Controls.Add(buttonConfirm, 0, 9);
+        tableLayoutRoot.Controls.Add(labelStatus, 0, 10);
+        tableLayoutRoot.Dock = DockStyle.Fill;
+        tableLayoutRoot.Padding = new Padding(18);
+        tableLayoutRoot.RowCount = 11;
+        tableLayoutRoot.RowStyles.Add(new RowStyle(SizeType.Absolute, 22F));
+        tableLayoutRoot.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
+        tableLayoutRoot.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
+        tableLayoutRoot.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
+        tableLayoutRoot.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
+        tableLayoutRoot.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
+        tableLayoutRoot.RowStyles.Add(new RowStyle(SizeType.Absolute, 40F));
+        tableLayoutRoot.RowStyles.Add(new RowStyle(SizeType.Absolute, 28F));
+        tableLayoutRoot.RowStyles.Add(new RowStyle(SizeType.Absolute, 30F));
+        tableLayoutRoot.RowStyles.Add(new RowStyle(SizeType.Absolute, 40F));
+        tableLayoutRoot.RowStyles.Add(new RowStyle(SizeType.Percent, 100F));
+        Controls.Add(tableLayoutRoot);
+
+        textBoxOldPhone.Dock = DockStyle.Fill;
+        textBoxName.Dock = DockStyle.Fill;
+        textBoxName.MaxLength = 120;
+        textBoxNewPhone.Dock = DockStyle.Fill;
+        textBoxCode.Dock = DockStyle.Fill;
+
+        buttonRequestCode.Dock = DockStyle.Fill;
+        buttonRequestCode.Text = "Запросить SMS-код";
+        buttonRequestCode.Click += buttonRequestCode_Click;
+
+        buttonConfirm.Dock = DockStyle.Fill;
+        buttonConfirm.Text = "Подтвердить";
+        buttonConfirm.Click += buttonConfirm_Click;
+
+        labelStatus.Dock = DockStyle.Fill;
+
+        AutoScaleDimensions = new SizeF(7F, 15F);
+        AutoScaleMode = AutoScaleMode.Font;
+        ClientSize = new Size(340, 390);
+        MinimumSize = new Size(320, 360);
+        StartPosition = FormStartPosition.CenterParent;
+        Text = "Восстановление доступа";
+        tableLayoutRoot.ResumeLayout(false);
+        tableLayoutRoot.PerformLayout();
+        ResumeLayout(false);
+    }
 }

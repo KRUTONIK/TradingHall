@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using LoyaltyServer.Application.Abstractions;
+using LoyaltyServer.Application.Common.Validation;
 using LoyaltyServer.Application.Models;
 using Microsoft.EntityFrameworkCore;
 
@@ -17,6 +18,8 @@ public sealed class ReportsService
 
     public async Task<IReadOnlyCollection<BuyerActivityReportRowDto>> GetCustomerActivityAsync(DateTime? fromUtc, DateTime? toUtc, CancellationToken cancellationToken)
     {
+        ValidationRules.DateRange(fromUtc, toUtc, "Дата окончания отчётного периода должна быть позже даты начала.");
+
         var customers = await _dbContext.Customers
             .Where(x => !x.IsDeleted)
             .OrderBy(x => x.Name)

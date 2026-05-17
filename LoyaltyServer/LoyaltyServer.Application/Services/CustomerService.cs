@@ -76,44 +76,74 @@ public sealed class CustomerService
         return new CustomerDto(customer.Id, customer.Phone, customer.Name, customer.BonusBalance);
     }
 
-    public async Task<IReadOnlyCollection<CustomerBonusHistoryItemDto>> GetHistoryAsync(string phone, CancellationToken cancellationToken)
+    public Task<IReadOnlyCollection<CustomerBonusHistoryItemDto>> GetHistoryAsync(string phone, CancellationToken cancellationToken)
+        => GetHistoryAsync(phone, null, null, cancellationToken);
+
+    public async Task<IReadOnlyCollection<CustomerBonusHistoryItemDto>> GetHistoryAsync(string phone, DateTime? fromUtc, DateTime? toUtc, CancellationToken cancellationToken)
     {
         PhoneValidator.EnsureValid(phone);
+        ValidationRules.DateRange(fromUtc, toUtc, "Дата окончания истории должна быть позже даты начала.");
+
         var customer = await _dbContext.Customers.FirstOrDefaultAsync(x => x.Phone == phone && !x.IsDeleted, cancellationToken)
             ?? throw new NotFoundException("customer_not_found", "Клиент не найден.");
 
-        var operations = await _dbContext.BonusOperations
-            .Where(x => x.CustomerId == customer.Id)
-            .OrderByDescending(x => x.CreatedAt)
-            .ThenByDescending(x => x.Id)
-            .Select(x => new CustomerBonusHistoryItemDto(
-                x.Id,
-                x.CustomerId,
-                x.PurchaseId,
-                x.OperationType,
-                x.Amount,
-                x.BalanceBefore,
-                x.BalanceAfter,
-                x.Source,
-                x.Description,
-                x.PerformedBy,
-                x.PerformedRole,
-                x.CreatedAt))
-            .ToListAsync(cancellationToken);
+        var hasLedgerOperations = await _dbContext.BonusOperations
+            .AnyAsync(x => x.CustomerId == customer.Id, cancellationToken);
 
-        if (operations.Count > 0)
+        if (hasLedgerOperations)
         {
-            return operations;
+            var operationsQuery = _dbContext.BonusOperations
+                .Where(x => x.CustomerId == customer.Id);
+
+            if (fromUtc.HasValue)
+            {
+                operationsQuery = operationsQuery.Where(x => x.CreatedAt >= fromUtc.Value);
+            }
+
+            if (toUtc.HasValue)
+            {
+                operationsQuery = operationsQuery.Where(x => x.CreatedAt < toUtc.Value);
+            }
+
+            return await operationsQuery
+                .OrderByDescending(x => x.CreatedAt)
+                .ThenByDescending(x => x.Id)
+                .Select(x => new CustomerBonusHistoryItemDto(
+                    x.Id,
+                    x.CustomerId,
+                    x.PurchaseId,
+                    x.OperationType,
+                    x.Amount,
+                    x.BalanceBefore,
+                    x.BalanceAfter,
+                    x.Source,
+                    x.Description,
+                    x.PerformedBy,
+                    x.PerformedRole,
+                    x.CreatedAt))
+                .ToListAsync(cancellationToken);
         }
 
         // Совместимость со старыми данными/тестовыми БД, где ещё нет ledger-записей.
         var legacyOperations = new List<CustomerBonusHistoryItemDto>();
-        var purchases = await (
-                from purchase in _dbContext.Purchases
-                join state in _dbContext.PurchaseProcessingStates on purchase.Id equals state.PurchaseId
-                where purchase.CustomerId == customer.Id && !purchase.IsDeleted && state.Status == "Confirmed"
-                orderby purchase.CreatedAt descending
-                select purchase)
+        var purchasesQuery =
+            from purchase in _dbContext.Purchases
+            join state in _dbContext.PurchaseProcessingStates on purchase.Id equals state.PurchaseId
+            where purchase.CustomerId == customer.Id && !purchase.IsDeleted && state.Status == "Confirmed"
+            select purchase;
+
+        if (fromUtc.HasValue)
+        {
+            purchasesQuery = purchasesQuery.Where(x => x.CreatedAt >= fromUtc.Value);
+        }
+
+        if (toUtc.HasValue)
+        {
+            purchasesQuery = purchasesQuery.Where(x => x.CreatedAt < toUtc.Value);
+        }
+
+        var purchases = await purchasesQuery
+            .OrderByDescending(x => x.CreatedAt)
             .ToListAsync(cancellationToken);
 
         foreach (var purchase in purchases)

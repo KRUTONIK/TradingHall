@@ -9,6 +9,7 @@ internal sealed class CapturingHandler : HttpMessageHandler
 {
     private readonly Func<HttpRequestMessage, HttpResponseMessage> _respond;
     public List<string> Paths { get; } = new();
+    public List<HttpRequestMessage> Requests { get; } = new();
 
     public CapturingHandler(Func<HttpRequestMessage, HttpResponseMessage> respond)
     {
@@ -18,6 +19,7 @@ internal sealed class CapturingHandler : HttpMessageHandler
     protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
     {
         Paths.Add(request.RequestUri!.AbsolutePath);
+        Requests.Add(request);
         return Task.FromResult(_respond(request));
     }
 }

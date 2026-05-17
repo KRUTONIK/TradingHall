@@ -1,16 +1,60 @@
-
 namespace LoyaltyDesktop.App.Forms.Customers;
 
 public partial class CustomerHistoryForm : Form
 {
-    public CustomerHistoryForm(CustomerCardModel customer, IReadOnlyCollection<CustomerHistoryItemModel> history, IReadOnlyCollection<PersonalOfferModel> offers)
+    private readonly CustomerCardModel _customer;
+    private readonly CustomerCardService _service;
+    private readonly InputValidator _validator = new();
+
+    public CustomerHistoryForm(CustomerCardModel customer, CustomerCardService service)
     {
+        _customer = customer;
+        _service = service;
         InitializeComponent();
         labelCustomer.Text = $"{customer.Name} ({customer.Phone}) — бонусов: {customer.BonusBalance:0.##}";
+        dateTimeHistoryFrom.Value = DateTime.Today.AddMonths(-1);
+        dateTimeHistoryTo.Value = DateTime.Today;
         ConfigureHistoryGrid();
         ConfigureOffersGrid();
-        dataGridViewHistory.DataSource = history.ToList();
-        dataGridViewOffers.DataSource = offers.ToList();
+        Shown += CustomerHistoryForm_Shown;
+    }
+
+    private async void CustomerHistoryForm_Shown(object? sender, EventArgs e)
+    {
+        await LoadHistoryAsync();
+    }
+
+    private async void buttonRefreshHistory_Click(object sender, EventArgs e)
+    {
+        await LoadHistoryAsync();
+    }
+
+    private async Task LoadHistoryAsync()
+    {
+        try
+        {
+            buttonRefreshHistory.Enabled = false;
+            textBoxStatus.Text = "Загрузка истории...";
+            var fromUtc = dateTimeHistoryFrom.Value.Date.ToUniversalTime();
+            var toExclusiveUtc = dateTimeHistoryTo.Value.Date.AddDays(1).ToUniversalTime();
+            _validator.ValidateHistoryPeriod(fromUtc, toExclusiveUtc);
+
+            var history = await _service.GetHistoryAsync(_customer.Phone, fromUtc, toExclusiveUtc, CancellationToken.None);
+            var offers = await _service.GetCouponsAsync(_customer.Phone, CancellationToken.None);
+            var historyRows = history.ToList();
+            dataGridViewHistory.DataSource = historyRows;
+            dataGridViewOffers.DataSource = offers.ToList();
+            textBoxStatus.Text = $"Найдено операций: {historyRows.Count}. Период: {dateTimeHistoryFrom.Value:dd.MM.yyyy} — {dateTimeHistoryTo.Value:dd.MM.yyyy}.";
+        }
+        catch (Exception ex)
+        {
+            UiErrorHelper.ShowError(this, ex);
+            textBoxStatus.Text = "История не загружена. Исправьте параметры периода и повторите запрос.";
+        }
+        finally
+        {
+            buttonRefreshHistory.Enabled = true;
+        }
     }
 
     private void ConfigureHistoryGrid()

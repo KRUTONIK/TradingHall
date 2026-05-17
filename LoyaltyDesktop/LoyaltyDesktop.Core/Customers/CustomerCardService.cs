@@ -32,9 +32,14 @@ public sealed class CustomerCardService
         => SearchByPhoneAsync(phone, ct);
 
     public Task<IReadOnlyCollection<CustomerHistoryItemModel>> GetHistoryAsync(string phone, CancellationToken ct)
+        => GetHistoryAsync(phone, null, null, ct);
+
+    public Task<IReadOnlyCollection<CustomerHistoryItemModel>> GetHistoryAsync(string phone, DateTime? fromUtc, DateTime? toUtc, CancellationToken ct)
     {
         _validator.ValidatePhone(phone);
-        return _customersApi.GetHistoryAsync(phone, Token(), ct);
+        if (fromUtc.HasValue && toUtc.HasValue)
+            _validator.ValidateHistoryPeriod(fromUtc.Value, toUtc.Value);
+        return _customersApi.GetHistoryAsync(phone, Token(), fromUtc, toUtc, ct);
     }
 
     public Task<TerminalInfoModel> GetTerminalInfoAsync(string phone, CancellationToken ct)

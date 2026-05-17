@@ -45,19 +45,6 @@ public sealed class MessagesController : ControllerBase
         return ToActionResult(response);
     }
 
-    [HttpGet("history")]
-    public Task<IReadOnlyCollection<SmsMessage>> History(CancellationToken cancellationToken)
-    {
-        return _messageService.GetHistoryAsync(cancellationToken);
-    }
-
-    [HttpDelete("history")]
-    public async Task<IActionResult> Clear(CancellationToken cancellationToken)
-    {
-        await _messageService.ClearHistoryAsync(cancellationToken);
-        return Ok(new { status = "cleared" });
-    }
-
     private static IActionResult ToActionResult(SendSmsResponse response)
     {
         if (response.Status == "sent")

@@ -1,7 +1,5 @@
 using LoyaltySmsService.Abstractions;
 using LoyaltySmsService.Api.Services;
-using LoyaltySmsService.Api.Storage;
-using LoyaltySmsService.InMemoryDebug;
 using LoyaltySmsService.TextBee;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.OpenApi.Models;
@@ -15,26 +13,22 @@ builder.Host.UseSerilog((context, configuration) =>
         .WriteTo.Console();
 });
 
+builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen(options =>
 {
     options.SwaggerDoc("v1", new OpenApiInfo { Title = "SMS Gateway API", Version = "v1" });
 });
-builder.Services.AddControllers()
-    .AddApplicationPart(typeof(InMemoryDebugSmsController).Assembly);
+
 builder.Services.Configure<ApiBehaviorOptions>(options =>
 {
     options.InvalidModelStateResponseFactory = _ =>
         new BadRequestObjectResult(new { error = "Некорректный запрос" });
 });
 
-// builder.Services.AddSingleton<InMemoryDebugSmsStore>();
-// builder.Services.AddSingleton<ISmsProvider, InMemoryDebugSmsProvider>();
-
 builder.Services.AddSingleton<ISmsProvider>(_ =>
     TextBeeSmsProvider.FromSettingsFile(new HttpClient()));
 
-builder.Services.AddSingleton<InMemorySmsMessageStore>();
 builder.Services.AddSingleton<LoyaltySmsMessageService>();
 
 var app = builder.Build();

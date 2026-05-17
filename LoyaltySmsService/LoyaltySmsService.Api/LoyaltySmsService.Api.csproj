@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
     <ProjectReference Include="..\LoyaltySmsService.Abstractions\LoyaltySmsService.Abstractions.csproj" />
-    <ProjectReference Include="..\LoyaltySmsService.InMemoryDebug\LoyaltySmsService.InMemoryDebug.csproj" />
     <ProjectReference Include="..\LoyaltySmsService.TextBee\LoyaltySmsService.TextBee.csproj" />
   </ItemGroup>
   <ItemGroup>
