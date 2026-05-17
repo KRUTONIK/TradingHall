@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using CashDeskServer.Api.Models.Admin;
 using TradingHallTests.CashDeskServerTests.UnitTests.Fixtures;
 using TradingHallTests.CashDeskServerTests.UnitTests.Helpers;
@@ -43,6 +44,13 @@ public sealed class AdminHistoryScenarioTests
         var operationsResponse = await client.GetAsync($"/api/admin/operations?localReceiptId={draft.LocalReceiptId}");
         Assert.Equal(HttpStatusCode.OK, operationsResponse.StatusCode);
         var operations = await AssertHelper.ReadJsonAsync<IReadOnlyCollection<AdminOperationLogDto>>(operationsResponse);
+
+        var receiptsResponse = await client.GetAsync("/api/admin/receipts?dateFrom=2000-01-01&dateTo=2099-12-31");
+        Assert.Equal(HttpStatusCode.OK, receiptsResponse.StatusCode);
+        var receiptsJson = await receiptsResponse.Content.ReadAsStringAsync();
+        using var receiptsDocument = JsonDocument.Parse(receiptsJson);
+        Assert.DoesNotContain("customerPhone", receiptsJson, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(draft.LocalReceiptId, receiptsDocument.RootElement[0].GetProperty("localReceiptId").GetString());
 
         var summaryResponse = await client.GetAsync("/api/admin/summary");
         Assert.Equal(HttpStatusCode.OK, summaryResponse.StatusCode);
@@ -101,6 +109,19 @@ public sealed class AdminHistoryScenarioTests
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var shifts = await AssertHelper.ReadJsonAsync<IReadOnlyCollection<AdminShiftDto>>(response);
         Assert.Empty(shifts);
+    }
+
+    [Fact]
+    public async Task AdminHistory_WhenReceiptPeriodIsInvalid_ShouldReturnBadRequest()
+    {
+        using var factory = new CashDeskTestFactory();
+        using var client = factory.CreateClient();
+        await CashDeskTestHelper.LoginManagerAsync(client);
+
+        var response = await client.GetAsync("/api/admin/receipts?dateFrom=2026-05-14&dateTo=2026-05-13");
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal("Дата начала не может быть больше даты окончания", await AssertHelper.ReadErrorAsync(response));
     }
 
     [Fact]

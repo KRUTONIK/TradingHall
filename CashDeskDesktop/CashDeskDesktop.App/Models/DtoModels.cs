@@ -343,7 +343,6 @@ public sealed class AdminReceiptDto
     public int ErpReceiptId { get; set; }
     public string Status { get; set; } = string.Empty;
     public string SyncStatus { get; set; } = string.Empty;
-    public string? CustomerPhone { get; set; }
     public decimal InitialAmount { get; set; }
     public decimal FinalAmount { get; set; }
     public decimal PaidAmount { get; set; }

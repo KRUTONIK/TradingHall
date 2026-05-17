@@ -1177,6 +1177,38 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
             operations);
     }
 
+    public async Task<IReadOnlyCollection<AdminReceiptDto>> GetAdminReceiptsAsync(
+        AdminReceiptFilter filter,
+        CancellationToken cancellationToken)
+    {
+        var query = _db.LocalReceipts.AsNoTracking().AsQueryable();
+
+        if (filter.DateFrom is not null)
+        {
+            query = query.Where(x => x.CreatedAt >= filter.DateFrom.Value);
+        }
+
+        if (filter.DateTo is not null)
+        {
+            query = query.Where(x => x.CreatedAt <= filter.DateTo.Value);
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.CashierLogin))
+        {
+            query = query.Where(x => x.CashierLogin == filter.CashierLogin);
+        }
+
+        if (!string.IsNullOrWhiteSpace(filter.Status))
+        {
+            query = query.Where(x => x.Status == filter.Status);
+        }
+
+        return await query
+            .OrderByDescending(x => x.CreatedAt)
+            .Select(x => ToAdminReceipt(x))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<IReadOnlyCollection<AdminReceiptDto>> GetReceiptsByShiftAsync(
         string shiftId,
         CancellationToken cancellationToken)
@@ -1527,7 +1559,6 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
             entity.ErpReceiptId,
             entity.Status,
             entity.SyncStatus,
-            entity.CustomerPhone,
             entity.InitialAmount,
             entity.FinalAmount,
             entity.PaidAmount,

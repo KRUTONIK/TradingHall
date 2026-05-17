@@ -147,6 +147,93 @@ public sealed class AdminHistoryTests
     }
 
     [Fact]
+    public async Task GetAdminReceipts_WithoutFilter_ShouldReturnReceipts()
+    {
+        using var scope = new LocalDbTestScope();
+        await using var db = scope.CreateDbContext();
+        var storage = scope.CreateStorage(db);
+        await CreateFinishedReceiptAsync(storage, workstationCode: "WS-1");
+        await CreateFinishedReceiptAsync(storage, workstationCode: "WS-2");
+
+        var receipts = await storage.GetAdminReceiptsAsync(new AdminReceiptFilter(), CancellationToken.None);
+
+        Assert.Equal(2, receipts.Count);
+    }
+
+    [Fact]
+    public async Task GetAdminReceipts_WithPeriod_ShouldReturnOnlyPeriod()
+    {
+        using var scope = new LocalDbTestScope();
+        await using var db = scope.CreateDbContext();
+        var storage = scope.CreateStorage(db);
+        var oldReceipt = await CreateFinishedReceiptAsync(storage, workstationCode: "WS-1");
+        var currentReceipt = await CreateFinishedReceiptAsync(storage, workstationCode: "WS-2");
+
+        await SetReceiptDateAsync(db, oldReceipt.LocalReceiptId, new DateTime(2026, 5, 1, 12, 0, 0, DateTimeKind.Utc));
+        await SetReceiptDateAsync(db, currentReceipt.LocalReceiptId, new DateTime(2026, 5, 13, 12, 0, 0, DateTimeKind.Utc));
+
+        var receipts = await storage.GetAdminReceiptsAsync(
+            new AdminReceiptFilter
+            {
+                DateFrom = new DateTime(2026, 5, 13, 0, 0, 0, DateTimeKind.Utc),
+                DateTo = new DateTime(2026, 5, 13, 23, 59, 59, DateTimeKind.Utc)
+            },
+            CancellationToken.None);
+
+        var receipt = Assert.Single(receipts);
+        Assert.Equal(currentReceipt.LocalReceiptId, receipt.LocalReceiptId);
+    }
+
+    [Fact]
+    public async Task GetAdminReceipts_WhenDateFromGreaterThanDateTo_ShouldReturnBadRequest()
+    {
+        using var scope = new LocalDbTestScope();
+        await using var db = scope.CreateDbContext();
+        var controller = CreateAdminController(scope.CreateStorage(db), CreateManagerSession());
+
+        var result = await controller.GetReceipts(
+            new AdminReceiptFilter
+            {
+                DateFrom = new DateTime(2026, 5, 14),
+                DateTo = new DateTime(2026, 5, 13)
+            },
+            CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Equal("Дата начала не может быть больше даты окончания", AssertHelper.GetError(result));
+    }
+
+    [Fact]
+    public async Task GetAdminReceipts_WhenDateToIsDateOnly_ShouldIncludeWholeDay()
+    {
+        using var scope = new LocalDbTestScope();
+        await using var db = scope.CreateDbContext();
+        var storage = scope.CreateStorage(db);
+        var receipt = await CreateFinishedReceiptAsync(storage);
+        await SetReceiptDateAsync(db, receipt.LocalReceiptId, new DateTime(2026, 5, 13, 23, 30, 0, DateTimeKind.Utc));
+        var controller = CreateAdminController(storage, CreateManagerSession());
+
+        var result = await controller.GetReceipts(
+            new AdminReceiptFilter
+            {
+                DateFrom = new DateTime(2026, 5, 13),
+                DateTo = new DateTime(2026, 5, 13)
+            },
+            CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        var receipts = Assert.IsAssignableFrom<IReadOnlyCollection<AdminReceiptDto>>(ok.Value);
+        var actual = Assert.Single(receipts);
+        Assert.Equal(receipt.LocalReceiptId, actual.LocalReceiptId);
+    }
+
+    [Fact]
+    public void AdminReceiptDto_ShouldNotExposeCustomerPhone()
+    {
+        Assert.Null(typeof(AdminReceiptDto).GetProperty("CustomerPhone"));
+    }
+
+    [Fact]
     public async Task GetAdminSummary_ShouldReturnCorrectTotals()
     {
         using var scope = new LocalDbTestScope();
@@ -182,12 +269,13 @@ public sealed class AdminHistoryTests
 
     private static async Task<LocalReceipt> CreateFinishedReceiptAsync(
         ILocalCashDeskStorage storage,
-        bool fiscalized = false)
+        bool fiscalized = false,
+        string workstationCode = TestDataFactory.WorkstationCode)
     {
         var shift = await storage.OpenShiftAsync(
             TestDataFactory.CashierLogin,
             TestDataFactory.CashierName,
-            TestDataFactory.WorkstationCode,
+            workstationCode,
             CancellationToken.None);
         var receipt = await storage.SaveCalculatedReceiptAsync(
             TestDataFactory.CreateCalculateRequest(),
@@ -195,7 +283,7 @@ public sealed class AdminHistoryTests
             shift.ShiftId,
             TestDataFactory.CashierLogin,
             TestDataFactory.CashierName,
-            TestDataFactory.WorkstationCode,
+            workstationCode,
             CancellationToken.None);
 
         receipt = await storage.UpdateReceiptPaymentAsync(receipt.LocalReceiptId, "Cash", 100m, CancellationToken.None);
@@ -210,6 +298,17 @@ public sealed class AdminHistoryTests
             receipt.LocalReceiptId,
             TestDataFactory.CreateFiscalizationResult(),
             CancellationToken.None);
+    }
+
+    private static async Task SetReceiptDateAsync(
+        CashDeskLocalDbContext db,
+        string localReceiptId,
+        DateTime createdAt)
+    {
+        var entity = await db.LocalReceipts.FirstAsync(x => x.LocalReceiptId == localReceiptId);
+        entity.CreatedAt = createdAt;
+        entity.UpdatedAt = createdAt;
+        await db.SaveChangesAsync();
     }
 
     private static Task AddLogAsync(

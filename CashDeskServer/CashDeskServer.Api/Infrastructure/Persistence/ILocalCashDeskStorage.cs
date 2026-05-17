@@ -111,6 +111,7 @@ public interface ILocalCashDeskStorage
     Task AddOperationLogAsync(AdminOperationLogDto operationLog, CancellationToken cancellationToken);
     Task<IReadOnlyCollection<AdminShiftDto>> GetShiftsAsync(AdminShiftFilter filter, CancellationToken cancellationToken);
     Task<AdminShiftDetailsDto?> GetShiftDetailsAsync(string shiftId, CancellationToken cancellationToken);
+    Task<IReadOnlyCollection<AdminReceiptDto>> GetAdminReceiptsAsync(AdminReceiptFilter filter, CancellationToken cancellationToken);
     Task<IReadOnlyCollection<AdminReceiptDto>> GetReceiptsByShiftAsync(string shiftId, CancellationToken cancellationToken);
     Task<AdminReceiptDetailsDto?> GetReceiptDetailsAsync(string localReceiptId, CancellationToken cancellationToken);
     Task<IReadOnlyCollection<AdminOperationLogDto>> GetOperationLogsAsync(AdminOperationFilter filter, CancellationToken cancellationToken);

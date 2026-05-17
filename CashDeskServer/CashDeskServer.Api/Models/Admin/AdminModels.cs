@@ -22,6 +22,14 @@ public sealed class AdminOperationFilter
     public string? ShiftId { get; set; }
 }
 
+public sealed class AdminReceiptFilter
+{
+    public DateTime? DateFrom { get; set; }
+    public DateTime? DateTo { get; set; }
+    public string? CashierLogin { get; set; }
+    public string? Status { get; set; }
+}
+
 public sealed record AdminShiftDto(
     string ShiftId,
     string? CashierLogin,
@@ -38,7 +46,6 @@ public sealed record AdminReceiptDto(
     int ErpReceiptId,
     string Status,
     string SyncStatus,
-    string? CustomerPhone,
     decimal InitialAmount,
     decimal FinalAmount,
     decimal PaidAmount,

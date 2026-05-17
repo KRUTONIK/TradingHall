@@ -50,8 +50,11 @@ public sealed class MainForm : Form
     private readonly DataGridView _syncQueueGrid = new();
 
     private readonly DataGridView _adminShiftsGrid = new();
+    private readonly DataGridView _adminReceiptsGrid = new();
     private readonly DataGridView _adminOperationsGrid = new();
     private readonly Label _adminSummaryLabel = new();
+    private readonly DateTimePicker _adminDateFromPicker = new();
+    private readonly DateTimePicker _adminDateToPicker = new();
     private Button? _newReceiptButton;
     private Button? _addItemByIdButton;
     private Button? _addItemByBarcodeButton;
@@ -372,19 +375,36 @@ public sealed class MainForm : Form
         var layout = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 2, RowCount = 3, Padding = new Padding(10) };
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
         layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 50));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 56));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 72));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 60));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 40));
 
-        var refreshButton = ActionButton("Обновить админку", LoadAdminAsync);
-        layout.Controls.Add(refreshButton, 0, 0);
-        layout.SetColumnSpan(refreshButton, 2);
+        var filtersPanel = BuildAdminFilterPanel();
+        layout.Controls.Add(filtersPanel, 0, 0);
+        layout.SetColumnSpan(filtersPanel, 2);
 
         _adminShiftsGrid.Dock = DockStyle.Fill;
         _adminShiftsGrid.ReadOnly = true;
         _adminShiftsGrid.AutoGenerateColumns = true;
         _adminShiftsGrid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
         _adminShiftsGrid.CellDoubleClick += async (_, _) => await TryAsync(OpenSelectedAdminShiftAsync);
+
+        _adminReceiptsGrid.Dock = DockStyle.Fill;
+        _adminReceiptsGrid.ReadOnly = true;
+        _adminReceiptsGrid.AutoGenerateColumns = false;
+        _adminReceiptsGrid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        _adminReceiptsGrid.Columns.AddRange([
+            new DataGridViewTextBoxColumn { HeaderText = "LocalReceiptId", DataPropertyName = nameof(AdminReceiptDto.LocalReceiptId), Width = 190 },
+            new DataGridViewTextBoxColumn { HeaderText = "ErpReceiptId", DataPropertyName = nameof(AdminReceiptDto.ErpReceiptId), Width = 95 },
+            new DataGridViewTextBoxColumn { HeaderText = "Status", DataPropertyName = nameof(AdminReceiptDto.Status), Width = 120 },
+            new DataGridViewTextBoxColumn { HeaderText = "InitialAmount", DataPropertyName = nameof(AdminReceiptDto.InitialAmount), Width = 105, DefaultCellStyle = new DataGridViewCellStyle { Format = "N2" } },
+            new DataGridViewTextBoxColumn { HeaderText = "FinalAmount", DataPropertyName = nameof(AdminReceiptDto.FinalAmount), Width = 105, DefaultCellStyle = new DataGridViewCellStyle { Format = "N2" } },
+            new DataGridViewTextBoxColumn { HeaderText = "PaidAmount", DataPropertyName = nameof(AdminReceiptDto.PaidAmount), Width = 105, DefaultCellStyle = new DataGridViewCellStyle { Format = "N2" } },
+            new DataGridViewTextBoxColumn { HeaderText = "PaymentType", DataPropertyName = nameof(AdminReceiptDto.PaymentType), Width = 110 },
+            new DataGridViewTextBoxColumn { HeaderText = "CreatedAt", DataPropertyName = nameof(AdminReceiptDto.CreatedAt), Width = 150, DefaultCellStyle = new DataGridViewCellStyle { Format = "dd.MM.yyyy HH:mm:ss" } },
+            new DataGridViewTextBoxColumn { HeaderText = "UpdatedAt", DataPropertyName = nameof(AdminReceiptDto.UpdatedAt), AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill, DefaultCellStyle = new DataGridViewCellStyle { Format = "dd.MM.yyyy HH:mm:ss" } }
+        ]);
+        _adminReceiptsGrid.CellDoubleClick += async (_, _) => await TryAsync(OpenSelectedAdminReceiptAsync);
 
         _adminOperationsGrid.Dock = DockStyle.Fill;
         _adminOperationsGrid.ReadOnly = true;
@@ -395,12 +415,58 @@ public sealed class MainForm : Form
         _adminSummaryLabel.Padding = new Padding(8);
 
         layout.Controls.Add(Wrap("Смены", _adminShiftsGrid), 0, 1);
-        layout.Controls.Add(Wrap("Журнал операций", _adminOperationsGrid), 1, 1);
-        layout.Controls.Add(Wrap("Сводка", _adminSummaryLabel), 0, 2);
-        layout.SetColumnSpan(layout.GetControlFromPosition(0, 2)!, 2);
+        layout.Controls.Add(Wrap("Чеки за период", _adminReceiptsGrid), 1, 1);
+        layout.Controls.Add(Wrap("Журнал операций", _adminOperationsGrid), 0, 2);
+        layout.Controls.Add(Wrap("Сводка", _adminSummaryLabel), 1, 2);
 
         tab.Controls.Add(layout);
         return tab;
+    }
+
+    private Control BuildAdminFilterPanel()
+    {
+        SetDefaultAdminDates();
+
+        var panel = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.LeftToRight,
+            Padding = new Padding(4),
+            WrapContents = false
+        };
+
+        panel.Controls.Add(new Label
+        {
+            Text = "С даты",
+            AutoSize = true,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = new Padding(4, 15, 4, 0)
+        });
+        ConfigureDatePicker(_adminDateFromPicker);
+        panel.Controls.Add(_adminDateFromPicker);
+
+        panel.Controls.Add(new Label
+        {
+            Text = "По дату",
+            AutoSize = true,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Margin = new Padding(12, 15, 4, 0)
+        });
+        ConfigureDatePicker(_adminDateToPicker);
+        panel.Controls.Add(_adminDateToPicker);
+
+        panel.Controls.Add(ActionButton("Применить фильтр", LoadAdminAsync));
+        panel.Controls.Add(ActionButton("Сбросить", ResetAdminFilterAsync));
+
+        return panel;
+    }
+
+    private static void ConfigureDatePicker(DateTimePicker picker)
+    {
+        picker.Format = DateTimePickerFormat.Custom;
+        picker.CustomFormat = "dd.MM.yyyy";
+        picker.Width = 130;
+        picker.Margin = new Padding(4, 10, 4, 0);
     }
 
     private static Control Wrap(string text, Control child)
@@ -1089,15 +1155,52 @@ public sealed class MainForm : Form
 
     private async Task LoadAdminAsync()
     {
-        _adminShiftsGrid.DataSource = await _api.Admin.GetShiftsAsync();
-        _adminOperationsGrid.DataSource = await _api.Admin.GetOperationsAsync();
-        var summary = await _api.Admin.GetSummaryAsync();
+        if (!TryGetAdminPeriod(out var dateFrom, out var dateTo))
+        {
+            return;
+        }
+
+        _adminShiftsGrid.DataSource = await _api.Admin.GetShiftsAsync(dateFrom, dateTo);
+        _adminReceiptsGrid.DataSource = await _api.Admin.GetReceiptsAsync(dateFrom, dateTo);
+        _adminOperationsGrid.DataSource = await _api.Admin.GetOperationsAsync(dateFrom, dateTo);
+        var summary = await _api.Admin.GetSummaryAsync(dateFrom, dateTo);
         _adminSummaryLabel.Text =
             $"Смен всего: {summary.TotalShifts}, открыто: {summary.OpenedShifts}, закрыто: {summary.ClosedShifts}{Environment.NewLine}" +
             $"Чеков: {summary.TotalReceipts}, сумма: {summary.TotalAmount:0.00}{Environment.NewLine}" +
             $"Фискализировано: {summary.FiscalizedReceipts}, накладных: {summary.InvoicesCreated}{Environment.NewLine}" +
             $"Синхронизация: ждут {summary.SyncPendingCount}, ошибок {summary.SyncFailedCount}{Environment.NewLine}" +
             $"Операций в журнале: {summary.OperationsCount}";
+    }
+
+    private async Task ResetAdminFilterAsync()
+    {
+        SetDefaultAdminDates();
+        await LoadAdminAsync();
+    }
+
+    private void SetDefaultAdminDates()
+    {
+        var today = DateTime.Today;
+        _adminDateFromPicker.Value = today;
+        _adminDateToPicker.Value = today;
+    }
+
+    private bool TryGetAdminPeriod(out DateTime dateFrom, out DateTime dateTo)
+    {
+        dateFrom = _adminDateFromPicker.Value.Date;
+        dateTo = _adminDateToPicker.Value.Date.AddDays(1).AddTicks(-1);
+
+        if (dateFrom <= dateTo)
+        {
+            return true;
+        }
+
+        MessageBox.Show(
+            "Дата начала не может быть больше даты окончания",
+            "Фильтр админки",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning);
+        return false;
     }
 
     private async Task OpenSelectedAdminShiftAsync()
@@ -1109,9 +1212,24 @@ public sealed class MainForm : Form
 
         var details = await _api.Admin.GetShiftDetailsAsync(shift.ShiftId);
         _adminOperationsGrid.DataSource = details.LastOperations;
+        _adminReceiptsGrid.DataSource = details.Receipts;
         MessageBox.Show(
             $"Смена: {details.Shift.ShiftId}{Environment.NewLine}Чеков: {details.Receipts.Count}{Environment.NewLine}Накладных: {details.Invoices.Count}{Environment.NewLine}Ошибок синхронизации: {details.SyncFailedCount}",
             "Детали смены");
+    }
+
+    private async Task OpenSelectedAdminReceiptAsync()
+    {
+        if (_adminReceiptsGrid.CurrentRow?.DataBoundItem is not AdminReceiptDto receipt)
+        {
+            return;
+        }
+
+        var details = await _api.Admin.GetReceiptDetailsAsync(receipt.LocalReceiptId);
+        _adminOperationsGrid.DataSource = details.Operations;
+        MessageBox.Show(
+            $"Чек: {details.Receipt.LocalReceiptId}{Environment.NewLine}Статус: {details.Receipt.Status}{Environment.NewLine}Итого: {details.Receipt.FinalAmount:0.00}{Environment.NewLine}Позиции: {details.Receipt.Items.Count}",
+            "Детали чека");
     }
 
     private bool RequireOpenShift()
