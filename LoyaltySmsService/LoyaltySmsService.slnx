@@ -1,14 +1,13 @@
 <Solution>
-  <Project Path="LoyaltySmsService.Api/LoyaltySmsService.Api.csproj" />
-  <Project Path="LoyaltySmsService.Abstractions/LoyaltySmsService.Abstractions.csproj" />
-  <Project Path="LoyaltySmsService.InMemoryDebug/LoyaltySmsService.InMemoryDebug.csproj" />
-  <Project Path="LoyaltySmsService.TextBee/LoyaltySmsService.TextBee.csproj" />
   <Folder Name="/Solution Items/">
-    <Project Path="docker-compose.dcproj">
-      <Build />
-    </Project>
     <File Path=".dockerignore" />
     <File Path="docker-compose.override.yml" />
     <File Path="docker-compose.yml" />
+    <Project Path="docker-compose.dcproj">
+      <Build />
+    </Project>
   </Folder>
+  <Project Path="LoyaltySmsService.Abstractions/LoyaltySmsService.Abstractions.csproj" />
+  <Project Path="LoyaltySmsService.Api/LoyaltySmsService.Api.csproj" />
+  <Project Path="LoyaltySmsService.TextBee/LoyaltySmsService.TextBee.csproj" />
 </Solution>
