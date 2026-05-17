@@ -545,11 +545,6 @@ public sealed class CashController : ControllerBase
             return readinessError.Result;
         }
 
-        if (request.Amount <= 0)
-        {
-            return BadRequest(new { error = "Сумма оплаты должна быть больше нуля" });
-        }
-
         if (string.IsNullOrWhiteSpace(request.LocalReceiptId))
         {
             return BadRequest(new { error = "Чек не найден" });
@@ -571,10 +566,56 @@ public sealed class CashController : ControllerBase
 
         try
         {
+            var currentReceipt = await _storage.GetReceiptAsync(request.LocalReceiptId, null, cancellationToken);
+            if (currentReceipt is null)
+            {
+                return NotFound(new { error = "Чек не найден" });
+            }
+
+            if (currentReceipt.Status == "Paid")
+            {
+                return BadRequest(new { error = "Чек уже оплачен" });
+            }
+
+            if (currentReceipt.Status != "ReadyForPayment" && currentReceipt.Status != "PartiallyPaid")
+            {
+                return BadRequest(new { error = "Чек ещё не готов к оплате" });
+            }
+
+            if (request.Amount <= 0)
+            {
+                return BadRequest(new { error = paymentType == "Cash"
+                    ? "Введите сумму, которую дал покупатель"
+                    : "Сумма оплаты должна быть больше нуля" });
+            }
+
+            var remainingBeforePayment = currentReceipt.FinalAmount - currentReceipt.PaidAmount;
+            if (remainingBeforePayment <= 0)
+            {
+                return BadRequest(new { error = "Чек уже оплачен" });
+            }
+
+            var creditedAmount = request.Amount;
+            decimal receivedAmount = request.Amount;
+            decimal changeAmount = 0m;
+            decimal burnedAmount = 0m;
+
+            if (paymentType == "Cash")
+            {
+                creditedAmount = Math.Min(request.Amount, remainingBeforePayment);
+                changeAmount = request.Amount > remainingBeforePayment
+                    ? request.Amount - remainingBeforePayment
+                    : 0m;
+            }
+            else if (paymentType == "Card" && request.Amount > remainingBeforePayment)
+            {
+                return BadRequest(new { error = "Картой нельзя оплатить больше остатка по чеку" });
+            }
+
             if (paymentType == "GiftCertificate")
             {
                 var validation = await _erpClient.ValidateGiftCertificateAsync(
-                    new ValidateGiftCertificateRequest(certificateCode!, request.Amount),
+                    new ValidateGiftCertificateRequest(certificateCode!, remainingBeforePayment),
                     _sessionState.CashierToken!,
                     cancellationToken);
 
@@ -582,7 +623,7 @@ public sealed class CashController : ControllerBase
                     "Сертификат проверен: localReceiptId={LocalReceiptId}, certificateCode={CertificateCode}, amount={Amount}, balance={Balance}, status={Status}",
                     request.LocalReceiptId,
                     validation.Code,
-                    request.Amount,
+                    remainingBeforePayment,
                     validation.Balance,
                     validation.Status);
 
@@ -590,22 +631,39 @@ public sealed class CashController : ControllerBase
                 {
                     return BadRequest(new { error = validation.Message });
                 }
+
+                creditedAmount = validation.CreditedAmount > 0
+                    ? validation.CreditedAmount
+                    : Math.Min(validation.Balance, remainingBeforePayment);
+                burnedAmount = validation.WillBurnAmount > 0
+                    ? validation.WillBurnAmount
+                    : Math.Max(0m, validation.Balance - creditedAmount);
+                receivedAmount = validation.Balance;
+
+                if (creditedAmount <= 0)
+                {
+                    return BadRequest(new { error = "Сертификат уже использован" });
+                }
             }
 
             var receipt = await _storage.UpdateReceiptPaymentAsync(
                 request.LocalReceiptId,
                 paymentType,
-                request.Amount,
+                creditedAmount,
                 certificateCode,
+                paymentType == "Cash" ? receivedAmount : null,
+                paymentType == "Cash" ? changeAmount : null,
+                paymentType == "GiftCertificate" ? burnedAmount : null,
                 cancellationToken);
 
             if (paymentType == "GiftCertificate")
             {
                 _logger.LogInformation(
-                    "Сертификат применён к оплате: localReceiptId={LocalReceiptId}, certificateCode={CertificateCode}, amount={Amount}",
+                    "Сертификат применён к оплате: localReceiptId={LocalReceiptId}, certificateCode={CertificateCode}, creditedAmount={CreditedAmount}, burnedAmount={BurnedAmount}",
                     receipt.LocalReceiptId,
                     certificateCode,
-                    request.Amount);
+                    creditedAmount,
+                    burnedAmount);
             }
 
             await _operationLogger.LogAsync(
@@ -613,10 +671,28 @@ public sealed class CashController : ControllerBase
                 "Оплата принята",
                 receipt.ShiftId,
                 receipt.LocalReceiptId,
-                new { paymentType, request.Amount, certificateCode },
+                new
+                {
+                    paymentType,
+                    requestedAmount = request.Amount,
+                    creditedAmount,
+                    receivedAmount,
+                    changeAmount,
+                    certificateCode,
+                    burnedAmount
+                },
                 cancellationToken);
 
-            return Ok(new PayReceiptResponse(receipt, GetPaymentMessage(paymentType)));
+            var remainingAfterPayment = Math.Max(0m, receipt.FinalAmount - receipt.PaidAmount);
+
+            return Ok(new PayReceiptResponse(
+                receipt,
+                GetPaymentMessage(paymentType),
+                creditedAmount,
+                receivedAmount,
+                changeAmount,
+                remainingAfterPayment,
+                burnedAmount));
         }
         catch (InvalidOperationException ex) when (ex.Message == "Чек не найден")
         {

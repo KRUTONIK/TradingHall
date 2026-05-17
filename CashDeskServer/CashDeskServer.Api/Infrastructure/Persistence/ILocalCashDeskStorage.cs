@@ -84,6 +84,9 @@ public interface ILocalCashDeskStorage
         string paymentType,
         decimal amount,
         string? certificateCode,
+        decimal? receivedAmount,
+        decimal? changeAmount,
+        decimal? burnedAmount,
         CancellationToken cancellationToken);
     Task<LocalReceipt> CancelReceiptAsync(string localReceiptId, CancellationToken cancellationToken);
     Task<LocalReceipt> MarkReceiptConfirmedAsync(string localReceiptId, CancellationToken cancellationToken);

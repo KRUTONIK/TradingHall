@@ -155,7 +155,35 @@ public sealed class PaymentTests
             CancellationToken.None);
 
         Assert.IsType<BadRequestObjectResult>(result);
-        Assert.Equal("Сумма оплаты больше остатка", AssertHelper.GetError(result));
+        Assert.Equal("Картой нельзя оплатить больше остатка по чеку", AssertHelper.GetError(result));
+    }
+
+    [Fact]
+    public async Task Pay_WhenCashAmountMoreThanRemaining_ShouldCreditOnlyRemainingAndReturnChange()
+    {
+        using var scope = new LocalDbTestScope();
+        await using var db = scope.CreateDbContext();
+        var storage = scope.CreateStorage(db);
+        var receipt = await CreateReadyReceiptAsync(storage);
+        var controller = CreateController(storage);
+
+        var result = await controller.Pay(
+            TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, "Cash", 150m),
+            CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        var response = Assert.IsType<PayReceiptResponse>(ok.Value);
+        Assert.Equal("Paid", response.Receipt.Status);
+        Assert.Equal(100m, response.CreditedAmount);
+        Assert.Equal(150m, response.ReceivedAmount);
+        Assert.Equal(50m, response.ChangeAmount);
+        Assert.Equal(0m, response.RemainingAmountAfterPayment);
+        Assert.Equal(100m, response.Receipt.PaidAmount);
+
+        var payment = Assert.Single(response.Receipt.Payments);
+        Assert.Equal(100m, payment.Amount);
+        Assert.Equal(150m, payment.ReceivedAmount);
+        Assert.Equal(50m, payment.ChangeAmount);
     }
 
     [Fact]
@@ -179,6 +207,89 @@ public sealed class PaymentTests
         Assert.Equal(2, payments.Count);
         Assert.Contains(payments, x => x.PaymentType == "Cash" && x.Amount == 40m);
         Assert.Contains(payments, x => x.PaymentType == "Card" && x.Amount == 60m);
+    }
+
+    [Fact]
+    public async Task Pay_WhenGiftCertificateWithoutCode_ShouldReturnBadRequest()
+    {
+        using var scope = new LocalDbTestScope();
+        await using var db = scope.CreateDbContext();
+        var storage = scope.CreateStorage(db);
+        var receipt = await CreateReadyReceiptAsync(storage);
+        var controller = CreateController(storage);
+
+        var result = await controller.Pay(
+            TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, "GiftCertificate", 100m),
+            CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Equal("Введите код сертификата", AssertHelper.GetError(result));
+    }
+
+    [Fact]
+    public async Task Pay_WhenGiftCertificateBalanceMoreThanRemaining_ShouldCreditRemainingAndBurnRest()
+    {
+        using var scope = new LocalDbTestScope();
+        await using var db = scope.CreateDbContext();
+        var storage = scope.CreateStorage(db);
+        var receipt = await CreateReadyReceiptAsync(storage);
+        var controller = CreateController(storage, request =>
+        {
+            if (request.RequestUri?.AbsolutePath == "/api/gift-certificates/validate")
+            {
+                return StubHttpMessageHandler.Json(
+                    HttpStatusCode.OK,
+                    "{\"code\":\"CERT-1000\",\"initialAmount\":1000,\"balance\":1000,\"status\":\"Active\",\"amount\":100,\"creditedAmount\":100,\"willBurnAmount\":900,\"isValid\":true,\"message\":\"Остаток сертификата сгорит после подтверждения чека\"}");
+            }
+
+            return CreateConfirmResponse();
+        });
+
+        var result = await controller.Pay(
+            TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, "GiftCertificate", 100m, "CERT-1000"),
+            CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        var response = Assert.IsType<PayReceiptResponse>(ok.Value);
+        Assert.Equal("Paid", response.Receipt.Status);
+        Assert.Equal(100m, response.CreditedAmount);
+        Assert.Equal(900m, response.BurnedAmount);
+        Assert.Equal(100m, response.Receipt.PaidAmount);
+        var payment = Assert.Single(response.Receipt.Payments);
+        Assert.Equal("CERT-1000", payment.CertificateCode);
+        Assert.Equal(100m, payment.Amount);
+        Assert.Equal(900m, payment.BurnedAmount);
+    }
+
+    [Fact]
+    public async Task Pay_WhenGiftCertificateBalanceLessThanRemaining_ShouldCreditBalanceAndLeaveRest()
+    {
+        using var scope = new LocalDbTestScope();
+        await using var db = scope.CreateDbContext();
+        var storage = scope.CreateStorage(db);
+        var receipt = await CreateReadyReceiptAsync(storage);
+        var controller = CreateController(storage, request =>
+        {
+            if (request.RequestUri?.AbsolutePath == "/api/gift-certificates/validate")
+            {
+                return StubHttpMessageHandler.Json(
+                    HttpStatusCode.OK,
+                    "{\"code\":\"CERT-50\",\"initialAmount\":50,\"balance\":50,\"status\":\"Active\",\"amount\":100,\"creditedAmount\":50,\"willBurnAmount\":0,\"isValid\":true,\"message\":\"Сертификат доступен для оплаты\"}");
+            }
+
+            return CreateConfirmResponse();
+        });
+
+        var result = await controller.Pay(
+            TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, "GiftCertificate", 100m, "CERT-50"),
+            CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        var response = Assert.IsType<PayReceiptResponse>(ok.Value);
+        Assert.Equal("PartiallyPaid", response.Receipt.Status);
+        Assert.Equal(50m, response.CreditedAmount);
+        Assert.Equal(50m, response.RemainingAmountAfterPayment);
+        Assert.Equal(50m, response.Receipt.PaidAmount);
     }
 
     [Fact]
@@ -375,7 +486,7 @@ public sealed class PaymentTests
             CancellationToken.None);
 
         Assert.IsType<BadRequestObjectResult>(result);
-        Assert.Equal("Сумма оплаты должна быть больше нуля", AssertHelper.GetError(result));
+        Assert.Equal("Введите сумму, которую дал покупатель", AssertHelper.GetError(result));
     }
 
     [Fact]

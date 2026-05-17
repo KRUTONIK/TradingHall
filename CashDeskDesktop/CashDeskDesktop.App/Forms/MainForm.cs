@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using CashDeskDesktop.App.Api;
 using CashDeskDesktop.App.Models;
+using CashDeskDesktop.App.Services.Printing;
 using CashDeskDesktop.App.Services.Scale;
 
 namespace CashDeskDesktop.App.Forms;
@@ -11,6 +12,9 @@ public sealed class MainForm : Form
     private readonly LoginResponse _login;
     private readonly ClientConfig _config;
     private readonly IScaleService _scaleService;
+    private readonly IReceiptPrinterService _printerService;
+    private readonly PrinterSettingsStore _printerSettingsStore;
+    private readonly PrinterSettingsOptions _printerSettings;
 
     private LocalReceiptDto? _currentReceipt;
     private ShiftDto? _currentShift;
@@ -69,12 +73,22 @@ public sealed class MainForm : Form
     private decimal _lastSpentBonuses;
     private decimal _lastEarnedBonuses;
 
-    public MainForm(CashDeskApiClient api, LoginResponse login, ClientConfig config, IScaleService scaleService)
+    public MainForm(
+        CashDeskApiClient api,
+        LoginResponse login,
+        ClientConfig config,
+        IScaleService scaleService,
+        IReceiptPrinterService printerService,
+        PrinterSettingsStore printerSettingsStore,
+        PrinterSettingsOptions printerSettings)
     {
         _api = api;
         _login = login;
         _config = config;
         _scaleService = scaleService;
+        _printerService = printerService;
+        _printerSettingsStore = printerSettingsStore;
+        _printerSettings = printerSettings;
 
         Text = "CashDesk клиент кассира";
         WindowState = FormWindowState.Maximized;
@@ -101,7 +115,7 @@ public sealed class MainForm : Form
         {
             Dock = DockStyle.Top,
             Height = 82,
-            ColumnCount = 8,
+            ColumnCount = 9,
             Padding = new Padding(10),
             BackColor = Color.FromArgb(245, 247, 250)
         };
@@ -110,6 +124,7 @@ public sealed class MainForm : Form
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 18));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 18));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20));
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
@@ -128,6 +143,7 @@ public sealed class MainForm : Form
         panel.Controls.Add(TopButton("Проверить рабочее место", EnsureWorkstationAsync), 5, 0);
         panel.Controls.Add(TopButton("Открыть смену", OpenShiftAsync), 6, 0);
         panel.Controls.Add(TopButton("Закрыть смену", CloseShiftAsync), 7, 0);
+        panel.Controls.Add(TopButton("Принтер", OpenPrinterSettingsAsync), 8, 0);
 
         return panel;
     }
@@ -151,6 +167,13 @@ public sealed class MainForm : Form
         };
         button.Click += async (_, _) => await TryAsync(action);
         return button;
+    }
+
+    private Task OpenPrinterSettingsAsync()
+    {
+        using var form = new PrinterSettingsForm(_printerService, _printerSettingsStore, _printerSettings);
+        form.ShowDialog(this);
+        return Task.CompletedTask;
     }
 
     private Control BuildTabs()
@@ -1015,7 +1038,21 @@ public sealed class MainForm : Form
             return;
         }
 
+        if (!CanPrintReceipt(_currentReceipt))
+        {
+            MessageBox.Show("Печать доступна только после оплаты", "Печать", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
         var response = await _api.Fiscal.PrintAsync(_currentReceipt!.LocalReceiptId);
+        ShowPdfPrinterWarningIfNeeded();
+        await _printerService.PrintReceiptAsync(
+            ReceiptPrintModelFactory.FromReceipt(_currentReceipt),
+            _printerSettings.GetPrinterName(),
+            CancellationToken.None);
+
+        MessageBox.Show("Чек отправлен в очередь печати", "Печать", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
         using var form = new ReceiptPrintForm("Кассовый чек", response.ReceiptText);
         form.ShowDialog(this);
     }
@@ -1029,8 +1066,29 @@ public sealed class MainForm : Form
 
         var invoice = await _api.Invoice.CreateFromReceiptAsync(_currentReceipt!.LocalReceiptId);
         var print = await _api.Invoice.PrintAsync(invoice.Invoice.InvoiceNumber);
+        ShowPdfPrinterWarningIfNeeded();
+        await _printerService.PrintInvoiceAsync(
+            new InvoicePrintModel
+            {
+                InvoiceNumber = invoice.Invoice.InvoiceNumber,
+                InvoiceText = print.InvoiceText
+            },
+            _printerSettings.GetPrinterName(),
+            CancellationToken.None);
+
+        MessageBox.Show("Накладная отправлена в очередь печати", "Печать", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
         using var form = new InvoicePrintForm(print.InvoiceText);
         form.ShowDialog(this);
+    }
+
+    private void ShowPdfPrinterWarningIfNeeded()
+    {
+        var warning = WindowsReceiptPrinterService.GetPrinterWarning(_printerSettings.GetPrinterNameForWarning());
+        if (!string.IsNullOrWhiteSpace(warning))
+        {
+            MessageBox.Show(warning, "Печать", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
     }
 
     private async Task ShowSaleCompletedAsync(ConfirmReceiptResponse? confirmResponse)
@@ -1040,7 +1098,12 @@ public sealed class MainForm : Form
             return;
         }
 
-        using var form = new SaleCompletedForm(_api, _currentReceipt!, confirmResponse);
+        using var form = new SaleCompletedForm(
+            _api,
+            _currentReceipt!,
+            confirmResponse,
+            _printerService,
+            _printerSettings);
         form.ShowDialog(this);
 
         var shouldCreateNewReceipt = form.SelectedAction == SaleCompletedAction.NewReceipt;
@@ -1104,7 +1167,7 @@ public sealed class MainForm : Form
         }
 
         var receipt = await _api.Receipt.GetAsync(item.LocalReceiptId);
-        using var form = new ReceiptDetailsForm(receipt);
+        using var form = new ReceiptDetailsForm(receipt, _printerService, _printerSettings);
         form.ShowDialog(this);
     }
 
@@ -1263,6 +1326,11 @@ public sealed class MainForm : Form
     private static bool CanOpenPayment(LocalReceiptDto? receipt)
     {
         return receipt?.Status is "ReadyForPayment" or "PartiallyPaid";
+    }
+
+    private static bool CanPrintReceipt(LocalReceiptDto? receipt)
+    {
+        return receipt?.Status is "Paid" or "Confirmed" or "Fiscalized" or "Synced";
     }
 
     private static bool IsReadyForPayment(LocalReceiptDto? receipt)
@@ -1478,6 +1546,11 @@ public sealed class MainForm : Form
             _connectionLabel.Text = ex.Message.Contains("Сервер кассы", StringComparison.OrdinalIgnoreCase)
                 ? "Сервер: недоступен"
                 : _connectionLabel.Text;
+            MessageBox.Show(ex.Message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        catch (InvalidOperationException ex)
+        {
+            LogClientError(ex);
             MessageBox.Show(ex.Message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         catch (Exception ex)

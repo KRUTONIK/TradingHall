@@ -94,12 +94,89 @@ public sealed class ErpAuthAndWorkstationTests
         Assert.Equal("shift-1", request.ShiftId);
     }
 
+    [Fact]
+    public async Task ValidateGiftCertificate_ShouldReturnCreditedAmountAndBurnAmount()
+    {
+        await using var db = CreateDb();
+        db.GiftCertificates.Add(CreateCertificate("CERT-1000", 1000m));
+        await db.SaveChangesAsync();
+        var service = new GiftCertificateService(db);
+
+        var result = await service.ValidateAsync(
+            new ValidateGiftCertificateRequest("CERT-1000", 700m),
+            CancellationToken.None);
+
+        Assert.True(result.IsValid);
+        Assert.Equal(700m, result.CreditedAmount);
+        Assert.Equal(300m, result.WillBurnAmount);
+        Assert.Contains("сгорит", result.Message);
+    }
+
+    [Fact]
+    public async Task ValidateGiftCertificate_WhenNotExists_ShouldThrow()
+    {
+        await using var db = CreateDb();
+        var service = new GiftCertificateService(db);
+
+        var ex = await Assert.ThrowsAsync<ValidationExceptionEx>(() =>
+            service.ValidateAsync(new ValidateGiftCertificateRequest("missing", 100m), CancellationToken.None));
+
+        Assert.Equal("Сертификат не найден", ex.Message);
+    }
+
+    [Fact]
+    public async Task ValidateGiftCertificate_WhenAlreadyUsed_ShouldThrow()
+    {
+        await using var db = CreateDb();
+        db.GiftCertificates.Add(CreateCertificate("CERT-USED", 1000m, "Used"));
+        await db.SaveChangesAsync();
+        var service = new GiftCertificateService(db);
+
+        var ex = await Assert.ThrowsAsync<ValidationExceptionEx>(() =>
+            service.ValidateAsync(new ValidateGiftCertificateRequest("CERT-USED", 100m), CancellationToken.None));
+
+        Assert.Equal("Сертификат уже использован", ex.Message);
+    }
+
+    [Fact]
+    public async Task RedeemGiftCertificate_ShouldMarkCertificateUsedAndBurnRest()
+    {
+        await using var db = CreateDb();
+        db.GiftCertificates.Add(CreateCertificate("CERT-1000", 1000m));
+        await db.SaveChangesAsync();
+        var service = new GiftCertificateService(db);
+
+        var result = await service.RedeemAsync(
+            new RedeemGiftCertificateRequest("CERT-1000", 700m, "receipt-1"),
+            CancellationToken.None);
+
+        Assert.Equal("Used", result.Status);
+        Assert.Equal(0m, result.Balance);
+        Assert.Equal("receipt-1", result.LastReceiptId);
+        Assert.NotNull(result.UsedAt);
+    }
+
     private static ErpDbContext CreateDb()
     {
         var options = new DbContextOptionsBuilder<ErpDbContext>()
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
         return new ErpDbContext(options);
+    }
+
+    private static GiftCertificate CreateCertificate(
+        string code,
+        decimal balance,
+        string status = "Active")
+    {
+        return new GiftCertificate
+        {
+            Code = code,
+            InitialAmount = balance,
+            Balance = balance,
+            Status = status,
+            CreatedAt = DateTime.UtcNow
+        };
     }
 
     private sealed class FakeQueueProvisioner : IQueueProvisioner

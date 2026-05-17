@@ -100,6 +100,9 @@ public sealed class LocalReceiptPaymentDto
     public string PaymentType { get; set; } = string.Empty;
     public string? CertificateCode { get; set; }
     public decimal Amount { get; set; }
+    public decimal? ReceivedAmount { get; set; }
+    public decimal? ChangeAmount { get; set; }
+    public decimal? BurnedAmount { get; set; }
     public DateTime PaidAt { get; set; }
 }
 
@@ -201,6 +204,11 @@ public sealed class PayReceiptResponse
 {
     public LocalReceiptDto Receipt { get; set; } = new();
     public string Message { get; set; } = string.Empty;
+    public decimal CreditedAmount { get; set; }
+    public decimal ReceivedAmount { get; set; }
+    public decimal ChangeAmount { get; set; }
+    public decimal RemainingAmountAfterPayment { get; set; }
+    public decimal BurnedAmount { get; set; }
 }
 
 public sealed class CancelReceiptResponse

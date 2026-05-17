@@ -70,9 +70,10 @@ internal static class TestDataFactory
     public static PayReceiptRequest CreatePayRequest(
         string localReceiptId,
         string paymentType = "Cash",
-        decimal amount = 100m)
+        decimal amount = 100m,
+        string? certificateCode = null)
     {
-        return new PayReceiptRequest(localReceiptId, paymentType, amount);
+        return new PayReceiptRequest(localReceiptId, paymentType, amount, certificateCode);
     }
 
     public static ConfirmPaidRequest CreateConfirmPaidRequest(string localReceiptId)

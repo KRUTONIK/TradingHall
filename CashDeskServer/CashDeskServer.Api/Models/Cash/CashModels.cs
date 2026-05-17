@@ -102,7 +102,14 @@ public sealed record SendReceiptToErpResponse(
 
 public sealed record CreateDraftReceiptResponse(string LocalReceiptId, LocalReceipt Receipt);
 
-public sealed record PayReceiptResponse(LocalReceipt Receipt, string Message);
+public sealed record PayReceiptResponse(
+    LocalReceipt Receipt,
+    string Message,
+    decimal CreditedAmount = 0m,
+    decimal ReceivedAmount = 0m,
+    decimal ChangeAmount = 0m,
+    decimal RemainingAmountAfterPayment = 0m,
+    decimal BurnedAmount = 0m);
 
 public sealed record ConfirmReceiptResponse(LocalReceipt Receipt, WorkflowResult ErpResult);
 
@@ -166,6 +173,9 @@ public sealed record LocalReceiptPaymentDto(
     string PaymentType,
     string? CertificateCode,
     decimal Amount,
+    decimal? ReceivedAmount,
+    decimal? ChangeAmount,
+    decimal? BurnedAmount,
     DateTime PaidAt);
 
 public sealed record GiftCertificateDto(
@@ -186,6 +196,8 @@ public sealed record ValidateGiftCertificateResponse(
     decimal Balance,
     string Status,
     decimal Amount,
+    decimal CreditedAmount,
+    decimal WillBurnAmount,
     bool IsValid,
     string Message);
 

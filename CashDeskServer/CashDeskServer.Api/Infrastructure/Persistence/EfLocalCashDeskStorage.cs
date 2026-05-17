@@ -668,6 +668,9 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
                 x.PaymentType,
                 x.CertificateCode,
                 x.Amount,
+                x.ReceivedAmount,
+                x.ChangeAmount,
+                x.BurnedAmount,
                 x.PaidAt))
             .ToListAsync(cancellationToken);
     }
@@ -678,7 +681,7 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
         decimal amount,
         CancellationToken cancellationToken)
     {
-        return UpdateReceiptPaymentAsync(localReceiptId, paymentType, amount, null, cancellationToken);
+        return UpdateReceiptPaymentAsync(localReceiptId, paymentType, amount, null, null, null, null, cancellationToken);
     }
 
     public async Task<LocalReceipt> UpdateReceiptPaymentAsync(
@@ -686,6 +689,9 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
         string paymentType,
         decimal amount,
         string? certificateCode,
+        decimal? receivedAmount,
+        decimal? changeAmount,
+        decimal? burnedAmount,
         CancellationToken cancellationToken)
     {
         var receipt = await GetRequiredReceiptEntityAsync(localReceiptId, cancellationToken);
@@ -717,6 +723,9 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
             PaymentType = paymentType,
             CertificateCode = string.IsNullOrWhiteSpace(certificateCode) ? null : certificateCode.Trim(),
             Amount = amount,
+            ReceivedAmount = receivedAmount,
+            ChangeAmount = changeAmount,
+            BurnedAmount = burnedAmount,
             PaidAt = DateTime.UtcNow
         });
 
@@ -1502,6 +1511,9 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
             entity.PaymentType,
             entity.CertificateCode,
             entity.Amount,
+            entity.ReceivedAmount,
+            entity.ChangeAmount,
+            entity.BurnedAmount,
             entity.PaidAt);
     }
 

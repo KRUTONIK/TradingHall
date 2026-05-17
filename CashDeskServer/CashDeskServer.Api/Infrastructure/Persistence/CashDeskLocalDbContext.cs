@@ -87,6 +87,10 @@ public sealed class CashDeskLocalDbContext : DbContext
             entity.Property(x => x.LocalReceiptId).HasMaxLength(64).IsRequired();
             entity.Property(x => x.PaymentType).HasMaxLength(50).IsRequired();
             entity.Property(x => x.CertificateCode).HasMaxLength(64);
+            entity.Property(x => x.Amount).HasPrecision(10, 2);
+            entity.Property(x => x.ReceivedAmount).HasPrecision(10, 2);
+            entity.Property(x => x.ChangeAmount).HasPrecision(10, 2);
+            entity.Property(x => x.BurnedAmount).HasPrecision(10, 2);
         });
 
         modelBuilder.Entity<LocalInvoiceEntity>(entity =>

@@ -20,6 +20,7 @@ public sealed class WeightProductForm : Form
         Width = 420;
         Height = 230;
 
+
         var titleLabel = new Label
         {
             Left = 20,

@@ -207,6 +207,9 @@ static async Task EnsureLocalReceiptPaymentsTableAsync(CashDeskLocalDbContext db
             PaymentType TEXT NOT NULL,
             CertificateCode TEXT NULL,
             Amount TEXT NOT NULL,
+            ReceivedAmount TEXT NULL,
+            ChangeAmount TEXT NULL,
+            BurnedAmount TEXT NULL,
             PaidAt TEXT NOT NULL,
             CONSTRAINT FK_local_receipt_payments_local_receipts_LocalReceiptId
                 FOREIGN KEY (LocalReceiptId) REFERENCES local_receipts (LocalReceiptId) ON DELETE CASCADE
@@ -224,6 +227,21 @@ static async Task EnsureLocalReceiptPaymentsTableAsync(CashDeskLocalDbContext db
         columns,
         "CertificateCode",
         "ALTER TABLE local_receipt_payments ADD COLUMN CertificateCode TEXT NULL");
+    await AddColumnIfMissingAsync(
+        db,
+        columns,
+        "ReceivedAmount",
+        "ALTER TABLE local_receipt_payments ADD COLUMN ReceivedAmount TEXT NULL");
+    await AddColumnIfMissingAsync(
+        db,
+        columns,
+        "ChangeAmount",
+        "ALTER TABLE local_receipt_payments ADD COLUMN ChangeAmount TEXT NULL");
+    await AddColumnIfMissingAsync(
+        db,
+        columns,
+        "BurnedAmount",
+        "ALTER TABLE local_receipt_payments ADD COLUMN BurnedAmount TEXT NULL");
 }
 
 static async Task EnsureLocalInvoicesTableAsync(CashDeskLocalDbContext db)
