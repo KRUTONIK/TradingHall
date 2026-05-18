@@ -1,3 +1,5 @@
+using System.Text.Json;
+
 namespace LoyaltyDesktop.App.Forms.Shell;
 
 public partial class MainForm
@@ -129,11 +131,7 @@ public partial class MainForm
             textBoxOperationResult.Text = result.Message;
             textBoxTerminal.Text = _deviceNotificationService.ShowSuccessMessage("Покупка оплачена и подтверждена.");
 
-            if (result.CouponsToPrint.Count > 0)
-            {
-                using var preview = new CouponPreviewForm(result.CouponsToPrint, _receiptPrinterAdapter.LastPrintedText);
-                preview.ShowDialog(this);
-            }
+            ShowCouponsSentToPrintMessage(result.CouponsToPrint.Count);
 
             if (!string.IsNullOrWhiteSpace(textBoxPurchaseCustomerPhone.Text))
             {
@@ -266,6 +264,84 @@ public partial class MainForm
         }
     }
 
+    private void ShowCouponsSentToPrintMessage(int couponsCount)
+    {
+        if (couponsCount <= 0)
+            return;
+
+        var message = couponsCount == 1
+            ? "Купон отправлен в очередь печати."
+            : $"Купоны отправлены в очередь печати: {couponsCount}.";
+
+        MessageBox.Show(this, message, "Печать купонов", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    private async Task<string?> TryPrintCouponsFromStatusAsync(IReadOnlyCollection<CouponModel> couponsToPrint, CancellationToken cancellationToken)
+    {
+        if (couponsToPrint.Count == 0)
+            return null;
+
+        try
+        {
+            await _receiptPrinterAdapter.PrintCouponsAsync(couponsToPrint, cancellationToken);
+            ShowCouponsSentToPrintMessage(couponsToPrint.Count);
+            return $"Купоны отправлены в очередь печати: {couponsToPrint.Count}.";
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return $"Купоны не удалось отправить в очередь печати: {ex.Message}";
+        }
+    }
+
+    private static IReadOnlyCollection<CouponModel> GetCouponsFromReceiptStatus(ReceiptStatusModel receipt)
+    {
+        if (string.IsNullOrWhiteSpace(receipt.CouponPrintJson))
+            return Array.Empty<CouponModel>();
+
+        try
+        {
+            return DeserializeCoupons(receipt.CouponPrintJson);
+        }
+        catch
+        {
+            return Array.Empty<CouponModel>();
+        }
+    }
+
+    private static IReadOnlyCollection<CouponModel> DeserializeCoupons(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return DeserializeCoupons(document.RootElement);
+    }
+
+    private static IReadOnlyCollection<CouponModel> DeserializeCoupons(JsonElement element)
+    {
+        switch (element.ValueKind)
+        {
+            case JsonValueKind.Array:
+                var coupons = element.Deserialize<List<CouponModel>>(CouponJsonOptions);
+                return coupons is null ? Array.Empty<CouponModel>() : coupons;
+
+            case JsonValueKind.Object:
+                var coupon = element.Deserialize<CouponModel>(CouponJsonOptions);
+                return coupon is null ? Array.Empty<CouponModel>() : new[] { coupon };
+
+            case JsonValueKind.String:
+                var nestedJson = element.GetString();
+                return string.IsNullOrWhiteSpace(nestedJson)
+                    ? Array.Empty<CouponModel>()
+                    : DeserializeCoupons(nestedJson);
+
+            default:
+                return Array.Empty<CouponModel>();
+        }
+    }
+
+    private static readonly JsonSerializerOptions CouponJsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        PropertyNameCaseInsensitive = true
+    };
+
     private async Task ApplyReceiptStatusAsync(ReceiptStatusModel receipt)
     {
         labelCurrentReceipt.Text = $"Текущий чек ERP: {receipt.Id} | статус: {receipt.Status}";
@@ -279,9 +355,15 @@ public partial class MainForm
             if (customer is not null)
                 await SetCurrentCustomerAsync(customer, updatePurchasePhone: true, updateOpsPhone: true, refreshTerminal: false);
 
+            var couponsToPrint = GetCouponsFromReceiptStatus(receipt);
+            var printMessage = await TryPrintCouponsFromStatusAsync(couponsToPrint, CancellationToken.None);
+
             var message = customer is null
                 ? "Касса подтвердила оплату. Бонусы и купоны зафиксированы. Ожидается следующая покупка из очереди ERP."
                 : $"Касса подтвердила оплату. Новый баланс: {customer.BonusBalance:0.##}. Ожидается следующая покупка из очереди ERP.";
+            if (!string.IsNullOrWhiteSpace(printMessage))
+                message += $"\r\n{printMessage}";
+
             var terminal = customer is null
                 ? _deviceNotificationService.ShowSuccessMessage("Оплата завершена. Бонусы зафиксированы.")
                 : _deviceNotificationService.ShowSuccessMessage($"Оплата завершена. Баланс: {customer.BonusBalance:0.##}.");

@@ -14,6 +14,9 @@ public sealed class DesktopClientOptions
     public string PurchaseInboxRoutingKey { get; set; } = string.Empty;
     public string CalculationExchange { get; set; } = "desktop.cashdesk.calculations";
     public string CalculationRoutingKey { get; set; } = string.Empty;
+    public string ReceiptPrinterName { get; set; } = string.Empty;
+    public string ReceiptPrinterFontName { get; set; } = "Consolas";
+    public float ReceiptPrinterFontSize { get; set; } = 10f;
 
     public string GetPurchaseInboxQueueName()
         => string.IsNullOrWhiteSpace(PurchaseInboxQueueName)
