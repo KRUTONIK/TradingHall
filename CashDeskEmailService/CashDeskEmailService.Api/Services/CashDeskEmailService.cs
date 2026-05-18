@@ -1,4 +1,3 @@
-using System.Text;
 using CashDeskEmailService.Api.Models;
 using CashDeskEmailService.Api.Storage;
 
@@ -27,13 +26,21 @@ public sealed class CashDeskEmailService : ICashDeskEmailService
             ErpReceiptId = request.ErpReceiptId,
             CustomerEmail = request.CustomerEmail.Trim(),
             Subject = string.IsNullOrWhiteSpace(request.Subject)
-                ? "Электронный чек"
+                ? $"Ваш чек №{request.LocalReceiptId}"
                 : request.Subject.Trim(),
             ReceiptText = request.ReceiptText,
             InvoiceText = request.InvoiceText,
             CashierName = request.CashierName,
             WorkstationCode = request.WorkstationCode,
+            InitialAmount = request.InitialAmount,
+            DiscountAmount = request.DiscountAmount,
             TotalAmount = request.TotalAmount,
+            Items = request.Items,
+            Payments = request.Payments,
+            LoyaltyCustomerName = request.LoyaltyCustomerName,
+            SpentBonuses = request.SpentBonuses,
+            EarnedBonuses = request.EarnedBonuses,
+            TerminalMessage = request.TerminalMessage,
             Status = "Created",
             CreatedAt = now
         };
@@ -42,16 +49,21 @@ public sealed class CashDeskEmailService : ICashDeskEmailService
 
         try
         {
-            await _emailSender.SendAsync(
-                new EmailMessage(
-                    message.CustomerEmail,
-                    message.Subject,
-                    BuildEmailBody(message)),
+            var emailResult = await _emailSender.SendAsync(
+                ReceiptEmailBuilder.Build(message),
                 cancellationToken);
 
-            message.Status = "Sent";
-            message.SentAt = DateTime.UtcNow;
-            message.ErrorMessage = null;
+            if (emailResult.Success)
+            {
+                message.Status = "Sent";
+                message.SentAt = DateTime.UtcNow;
+                message.ErrorMessage = null;
+            }
+            else
+            {
+                message.Status = "Failed";
+                message.ErrorMessage = emailResult.ErrorMessage ?? "Не удалось отправить чек";
+            }
         }
         catch (Exception ex)
         {
@@ -71,21 +83,6 @@ public sealed class CashDeskEmailService : ICashDeskEmailService
     public Task<IReadOnlyCollection<EmailReceiptMessage>> GetMessagesAsync(CancellationToken cancellationToken)
     {
         return _storage.GetAllAsync(cancellationToken);
-    }
-
-    private static string BuildEmailBody(EmailReceiptMessage message)
-    {
-        var builder = new StringBuilder();
-        builder.AppendLine(message.ReceiptText);
-
-        if (!string.IsNullOrWhiteSpace(message.InvoiceText))
-        {
-            builder.AppendLine();
-            builder.AppendLine("------ Товарная накладная ------");
-            builder.AppendLine(message.InvoiceText);
-        }
-
-        return builder.ToString();
     }
 
     private static SendReceiptEmailResponse ToResponse(EmailReceiptMessage message)

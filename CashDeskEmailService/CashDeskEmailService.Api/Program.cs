@@ -14,7 +14,12 @@ builder.Services.Configure<ApiBehaviorOptions>(options =>
 });
 
 builder.Services.AddSingleton<IEmailReceiptStorage, InMemoryEmailReceiptStorage>();
-builder.Services.AddSingleton<IEmailSender, FakeEmailSender>();
+builder.Services.Configure<EmailOptions>(options =>
+{
+    builder.Configuration.GetSection("Email").Bind(options);
+    ConfigureEmailEnvironment(builder.Configuration, options);
+});
+builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
 builder.Services.AddSingleton<ICashDeskEmailService, global::CashDeskEmailService.Api.Services.CashDeskEmailService>();
 
 var app = builder.Build();
@@ -40,6 +45,46 @@ app.MapGet("/health/ready", () => Results.Ok(new { status = "Ready" }));
 app.MapControllers();
 
 app.Run();
+
+static void ConfigureEmailEnvironment(IConfiguration configuration, EmailOptions options)
+{
+    SetString("EMAIL_SMTP_HOST", value => options.SmtpHost = value);
+    SetString("EMAIL_SECURE_SOCKET_OPTION", value => options.SecureSocketOption = value);
+    SetString("EMAIL_USERNAME", value => options.UserName = value);
+    SetString("EMAIL_PASSWORD", value => options.Password = value);
+    SetString("EMAIL_FROM_EMAIL", value => options.FromEmail = value);
+    SetString("EMAIL_FROM_NAME", value => options.FromName = value);
+
+    SetBool("EMAIL_ENABLED", value => options.Enabled = value);
+    SetBool("EMAIL_USE_SSL", value => options.UseSsl = value);
+    SetInt("EMAIL_SMTP_PORT", value => options.SmtpPort = value);
+    SetInt("EMAIL_TIMEOUT_SECONDS", value => options.TimeoutSeconds = value);
+
+    void SetString(string key, Action<string> assign)
+    {
+        var value = configuration[key];
+        if (!string.IsNullOrWhiteSpace(value))
+        {
+            assign(value);
+        }
+    }
+
+    void SetBool(string key, Action<bool> assign)
+    {
+        if (bool.TryParse(configuration[key], out var value))
+        {
+            assign(value);
+        }
+    }
+
+    void SetInt(string key, Action<int> assign)
+    {
+        if (int.TryParse(configuration[key], out var value))
+        {
+            assign(value);
+        }
+    }
+}
 
 public partial class Program
 {
