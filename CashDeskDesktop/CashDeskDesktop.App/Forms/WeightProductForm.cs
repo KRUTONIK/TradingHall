@@ -4,98 +4,147 @@ namespace CashDeskDesktop.App.Forms;
 
 public sealed class WeightProductForm : Form
 {
-    private readonly IScaleService _scaleService;
+    private readonly IScaleClient _scaleClient;
     private readonly TextBox _weightBox = new();
     private readonly Button _applyButton = new();
+    private readonly Label _statusLabel = new();
 
-    public WeightProductForm(IScaleService scaleService, string productTitle)
+    public WeightProductForm(IScaleClient scaleClient, string productTitle)
     {
-        _scaleService = scaleService;
+        _scaleClient = scaleClient;
 
-        Text = "Имитация весов";
+        Text = "Взвешивание товара";
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
-        Width = 420;
-        Height = 230;
-
+        ClientSize = new Size(500, 250);
 
         var titleLabel = new Label
         {
-            Left = 20,
-            Top = 20,
-            Width = 360,
-            Text = productTitle
+            Dock = DockStyle.Fill,
+            Text = productTitle,
+            AutoEllipsis = true,
+            TextAlign = ContentAlignment.MiddleLeft,
+            Font = new Font(Font.FontFamily, 10, FontStyle.Bold)
         };
+
+        _statusLabel.Dock = DockStyle.Fill;
+        _statusLabel.Text = "Подключение к весам...";
+        _statusLabel.ForeColor = Color.DarkOrange;
+        _statusLabel.TextAlign = ContentAlignment.MiddleLeft;
 
         var weightLabel = new Label
         {
-            Left = 20,
-            Top = 62,
-            Width = 130,
-            Text = "Вес с весов"
+            Text = "Вес с весов",
+            Dock = DockStyle.Fill,
+            TextAlign = ContentAlignment.MiddleLeft
         };
 
-        _weightBox.Left = 160;
-        _weightBox.Top = 58;
-        _weightBox.Width = 120;
+        _weightBox.Dock = DockStyle.Fill;
         _weightBox.ReadOnly = true;
+        _weightBox.TextAlign = HorizontalAlignment.Right;
 
-        var readButton = new Button
-        {
-            Left = 20,
-            Top = 105,
-            Width = 115,
-            Height = 36,
-            Text = "Считать вес"
-        };
-        readButton.Click += async (_, _) => await ReadWeightAsync();
-
-        _applyButton.Left = 145;
-        _applyButton.Top = 105;
-        _applyButton.Width = 105;
-        _applyButton.Height = 36;
         _applyButton.Text = "Применить";
+        _applyButton.Width = 110;
+        _applyButton.Height = 36;
+        _applyButton.Enabled = false;
         _applyButton.Click += (_, _) => ApplyWeight();
 
         var cancelButton = new Button
         {
-            Left = 260,
-            Top = 105,
-            Width = 90,
+            Width = 110,
             Height = 36,
             Text = "Отмена",
             DialogResult = DialogResult.Cancel
         };
 
-        Controls.AddRange(new Control[]
+        var layout = new TableLayoutPanel
         {
-            titleLabel,
-            weightLabel,
-            _weightBox,
-            readButton,
-            _applyButton,
-            cancelButton
-        });
+            Dock = DockStyle.Fill,
+            Padding = new Padding(16),
+            ColumnCount = 2,
+            RowCount = 5
+        };
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130));
+        layout.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 44));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 34));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 46));
+        layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
+
+        layout.Controls.Add(titleLabel, 0, 0);
+        layout.SetColumnSpan(titleLabel, 2);
+        layout.Controls.Add(_statusLabel, 0, 1);
+        layout.SetColumnSpan(_statusLabel, 2);
+        layout.Controls.Add(weightLabel, 0, 2);
+        layout.Controls.Add(_weightBox, 1, 2);
+
+        var buttonsPanel = new FlowLayoutPanel
+        {
+            Dock = DockStyle.Fill,
+            FlowDirection = FlowDirection.RightToLeft,
+            WrapContents = false
+        };
+        buttonsPanel.Controls.Add(_applyButton);
+        buttonsPanel.Controls.Add(cancelButton);
+        layout.Controls.Add(buttonsPanel, 0, 4);
+        layout.SetColumnSpan(buttonsPanel, 2);
+
+        Controls.Add(layout);
 
         AcceptButton = _applyButton;
         CancelButton = cancelButton;
+        Shown += async (_, _) => await ReadWeightAsync();
     }
 
     public decimal Weight { get; private set; }
 
     private async Task ReadWeightAsync()
     {
-        if (!_scaleService.CheckConnection())
+        try
         {
-            MessageBox.Show("Весы сейчас недоступны", "Весы", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
+            _statusLabel.ForeColor = Color.DarkOrange;
+            _statusLabel.Text = "Подключение к весам...";
+            _applyButton.Enabled = false;
 
-        Weight = await _scaleService.ReadWeightAsync();
-        _weightBox.Text = Weight.ToString("0.000");
-        MessageBox.Show("Вес считан с весов", "Весы", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            if (!await _scaleClient.CheckConnectionAsync())
+            {
+                _statusLabel.ForeColor = Color.DarkRed;
+                _statusLabel.Text = "Весы недоступны";
+                MessageBox.Show(
+                    "Весы недоступны. Проверьте, что запущен scale_simulator.py",
+                    "Весы",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Warning);
+                return;
+            }
+
+            var result = await _scaleClient.GetWeightAsync();
+            if (result.Weight <= 0)
+            {
+                throw new ScaleClientException("Получен некорректный вес");
+            }
+
+            Weight = result.Weight;
+            _weightBox.Text = Weight.ToString("0.000");
+            _statusLabel.ForeColor = Color.DarkGreen;
+            _statusLabel.Text = $"Полученный вес: {Weight:0.000} {result.Unit}";
+            _applyButton.Enabled = true;
+        }
+        catch (ScaleClientException ex)
+        {
+            _statusLabel.ForeColor = Color.DarkRed;
+            _statusLabel.Text = ex.Message;
+            MessageBox.Show(ex.Message, "Весы", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        catch (Exception ex)
+        {
+            _statusLabel.ForeColor = Color.DarkRed;
+            _statusLabel.Text = "Не удалось получить вес";
+            MessageBox.Show($"Не удалось получить вес: {ex.Message}", "Весы", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
     }
 
     private void ApplyWeight()

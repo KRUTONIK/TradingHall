@@ -154,6 +154,11 @@ services:
       RabbitMq__Password: "${RABBITMQ_PASSWORD:-guest}"
       RabbitMq__ReceiptUpdatesExchange: "${RABBITMQ_RECEIPT_UPDATES_EXCHANGE:-erp.cashdesk.receipts}"
       RabbitMq__ReceiptUpdatesRoutingKey: "${RABBITMQ_RECEIPT_UPDATES_ROUTING_KEY:-receipt.updated}"
+      Stripe__Enabled: "${STRIPE_ENABLED:-false}"
+      Stripe__SecretKey: "${STRIPE_SECRET_KEY:-}"
+      Stripe__Currency: "${STRIPE_CURRENCY:-rub}"
+      Stripe__SuccessUrl: "${STRIPE_SUCCESS_URL:-http://localhost:8083/api/payments/stripe/success?session_id={CHECKOUT_SESSION_ID}}"
+      Stripe__CancelUrl: "${STRIPE_CANCEL_URL:-http://localhost:8083/api/payments/stripe/cancel?session_id={CHECKOUT_SESSION_ID}}"
       ConnectionStrings__CashDeskLocalDb: "${CASHDESK_SQLITE_CONNECTION_STRING:-Data Source=/app/data/cashdesk-local.db}"
     depends_on:
       erp-api:

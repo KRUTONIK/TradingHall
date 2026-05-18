@@ -1,6 +1,7 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using CashDeskDesktop.App.Api;
 using CashDeskDesktop.App.Models;
+using CashDeskDesktop.App.Services.Barcode;
 using CashDeskDesktop.App.Services.Printing;
 using CashDeskDesktop.App.Services.Scale;
 
@@ -11,7 +12,8 @@ public sealed class MainForm : Form
     private readonly CashDeskApiClient _api;
     private readonly LoginResponse _login;
     private readonly ClientConfig _config;
-    private readonly IScaleService _scaleService;
+    private readonly IScaleClient _scaleClient;
+    private readonly IBarcodeScannerClient _barcodeScannerClient;
     private readonly IReceiptPrinterService _printerService;
     private readonly PrinterSettingsStore _printerSettingsStore;
     private readonly PrinterSettingsOptions _printerSettings;
@@ -31,10 +33,6 @@ public sealed class MainForm : Form
     private readonly Label _shiftLabel = new();
     private readonly StatusStrip _statusStrip = new();
     private readonly ToolStripStatusLabel _statusText = new();
-
-    private readonly NumericUpDown _productIdBox = new();
-    private readonly TextBox _barcodeBox = new();
-    private readonly NumericUpDown _quantityBox = new();
 
     private readonly DataGridView _receiptItemsGrid = new();
     private readonly Label _initialAmountLabel = new();
@@ -60,8 +58,7 @@ public sealed class MainForm : Form
     private readonly DateTimePicker _adminDateFromPicker = new();
     private readonly DateTimePicker _adminDateToPicker = new();
     private Button? _newReceiptButton;
-    private Button? _addItemByIdButton;
-    private Button? _addItemByBarcodeButton;
+    private Button? _recognizeBarcodeButton;
     private Button? _updateItemButton;
     private Button? _deleteItemButton;
     private Button? _calculateButton;
@@ -77,7 +74,8 @@ public sealed class MainForm : Form
         CashDeskApiClient api,
         LoginResponse login,
         ClientConfig config,
-        IScaleService scaleService,
+        IScaleClient scaleClient,
+        IBarcodeScannerClient barcodeScannerClient,
         IReceiptPrinterService printerService,
         PrinterSettingsStore printerSettingsStore,
         PrinterSettingsOptions printerSettings)
@@ -85,7 +83,8 @@ public sealed class MainForm : Form
         _api = api;
         _login = login;
         _config = config;
-        _scaleService = scaleService;
+        _scaleClient = scaleClient;
+        _barcodeScannerClient = barcodeScannerClient;
         _printerService = printerService;
         _printerSettingsStore = printerSettingsStore;
         _printerSettings = printerSettings;
@@ -224,34 +223,14 @@ public sealed class MainForm : Form
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 130));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
 
-        _productIdBox.Maximum = 1_000_000;
-        _productIdBox.Value = 1;
-        _barcodeBox.PlaceholderText = "4600000000010";
-        _quantityBox.DecimalPlaces = 3;
-        _quantityBox.Maximum = 1_000_000;
-        _quantityBox.Value = 1;
 
         _newReceiptButton = AddButtonRow(panel, "Новый чек", CreateDraftAsync);
-        AddInput(panel, "ID товара", _productIdBox);
-        AddInput(panel, "Штрихкод", _barcodeBox);
-        AddInput(panel, "Количество", _quantityBox);
-        _addItemByIdButton = AddButtonRow(panel, "Добавить по ID", AddItemByIdAsync);
-        _addItemByBarcodeButton = AddButtonRow(panel, "Добавить по штрихкоду", AddItemByBarcodeAsync);
+        _recognizeBarcodeButton = AddButtonRow(panel, "Распознать штрихкод с фото", RecognizeBarcodeFromImageAsync);
         _updateItemButton = AddButtonRow(panel, "Изменить количество", UpdateItemQuantityAsync);
         _deleteItemButton = AddButtonRow(panel, "Удалить товар", DeleteItemAsync);
 
         group.Controls.Add(panel);
         return group;
-    }
-
-    private static void AddInput(TableLayoutPanel panel, string labelText, Control input)
-    {
-        var row = panel.RowCount++;
-        panel.RowStyles.Add(new RowStyle(SizeType.Absolute, 36));
-        panel.Controls.Add(new Label { Text = labelText, Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, row);
-        input.Dock = DockStyle.Fill;
-        input.Margin = new Padding(4);
-        panel.Controls.Add(input, 1, row);
     }
 
     private Button AddButtonRow(TableLayoutPanel panel, string text, Func<Task> action)
@@ -599,46 +578,63 @@ public sealed class MainForm : Form
         SetStatus("Создан новый чек");
     }
 
-    private async Task AddItemByIdAsync()
+    private async Task RecognizeBarcodeFromImageAsync()
     {
         if (!RequireReceipt())
         {
             return;
         }
 
-        var quantity = AskQuantityForProduct($"Товар ID: {(int)_productIdBox.Value}");
-        if (quantity is null)
+        using var dialog = new OpenFileDialog
         {
-            MessageBox.Show("Товар не добавлен", "Чек", MessageBoxButtons.OK, MessageBoxIcon.Information);
+            Title = "Выберите фото штрихкода",
+            Filter = "Изображения|*.png;*.jpg;*.jpeg;*.bmp;*.gif|Все файлы|*.*",
+            CheckFileExists = true,
+            Multiselect = false
+        };
+
+        if (dialog.ShowDialog(this) != DialogResult.OK)
+        {
+            MessageBox.Show("Файл не выбран", "Штрихкод", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
         }
 
-        _currentReceipt = await _api.Receipt.AddItemAsync(
-            _currentReceipt!.LocalReceiptId,
-            (int)_productIdBox.Value,
-            quantity.Value);
-        RefreshReceiptView();
-
-        if (quantity.Value != _quantityBox.Value)
+        if (!await _barcodeScannerClient.CheckConnectionAsync())
         {
-            MessageBox.Show("Товар добавлен как весовой", "Чек", MessageBoxButtons.OK, MessageBoxIcon.Information);
-        }
-    }
-
-    private async Task AddItemByBarcodeAsync()
-    {
-        if (!RequireReceipt())
-        {
+            MessageBox.Show(
+                "Сервис распознавания штрихкодов недоступен",
+                "Штрихкод",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
             return;
         }
 
-        if (string.IsNullOrWhiteSpace(_barcodeBox.Text))
+        var result = await _barcodeScannerClient.RecognizeFromImageAsync(dialog.FileName);
+        var barcode = result.Barcode?.Trim();
+        if (string.IsNullOrWhiteSpace(barcode))
         {
-            MessageBox.Show("Штрихкод не указан.", "Чек", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show("Штрихкод не найден на изображении", "Штрихкод", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
-        var quantity = AskQuantityForProduct($"Штрихкод: {_barcodeBox.Text.Trim()}");
+        MessageBox.Show(
+            $"Распознан штрихкод: {barcode}{Environment.NewLine}{result.Message}",
+            "Штрихкод",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information);
+
+        ErpProductDto product;
+        try
+        {
+            product = await _api.Receipt.GetProductByBarcodeAsync(barcode);
+        }
+        catch (ApiException ex) when (ex.StatusCode == 404)
+        {
+            MessageBox.Show($"Товар со штрихкодом {barcode} не найден", "Штрихкод", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        var quantity = AskQuantityForRecognizedProduct(product, barcode);
         if (quantity is null)
         {
             MessageBox.Show("Товар не добавлен", "Чек", MessageBoxButtons.OK, MessageBoxIcon.Information);
@@ -647,14 +643,17 @@ public sealed class MainForm : Form
 
         _currentReceipt = await _api.Receipt.AddItemByBarcodeAsync(
             _currentReceipt!.LocalReceiptId,
-            _barcodeBox.Text.Trim(),
+            barcode,
             quantity.Value);
         RefreshReceiptView();
 
-        if (quantity.Value != _quantityBox.Value)
-        {
-            MessageBox.Show("Товар добавлен как весовой", "Чек", MessageBoxButtons.OK, MessageBoxIcon.Information);
-        }
+        MessageBox.Show(
+            quantity.Value == 1m
+                ? "Товар добавлен в чек"
+                : "Товар добавлен как весовой",
+            "Чек",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Information);
     }
 
     private async Task UpdateItemQuantityAsync()
@@ -664,10 +663,30 @@ public sealed class MainForm : Form
             return;
         }
 
+        var item = GetSelectedReceiptItem();
+        if (item is null)
+        {
+            MessageBox.Show("Выберите товар в таблице", "Чек", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        var product = new ErpProductDto
+        {
+            Id = item.ProductId,
+            Name = item.ProductName ?? $"Товар {item.ProductId}",
+            Barcode = item.Barcode,
+            Price = item.Price
+        };
+        var quantity = AskQuantityForRecognizedProduct(product, item.Barcode ?? item.ProductId.ToString());
+        if (quantity is null)
+        {
+            return;
+        }
+
         _currentReceipt = await _api.Receipt.UpdateItemAsync(
             _currentReceipt!.LocalReceiptId,
-            (int)_productIdBox.Value,
-            _quantityBox.Value);
+            item.ProductId,
+            quantity.Value);
         RefreshReceiptView();
     }
 
@@ -678,11 +697,30 @@ public sealed class MainForm : Form
             return;
         }
 
-        _currentReceipt = await _api.Receipt.DeleteItemAsync(_currentReceipt!.LocalReceiptId, (int)_productIdBox.Value);
+        var item = GetSelectedReceiptItem();
+        if (item is null)
+        {
+            MessageBox.Show("Выберите товар в таблице", "Чек", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        _currentReceipt = await _api.Receipt.DeleteItemAsync(_currentReceipt!.LocalReceiptId, item.ProductId);
         RefreshReceiptView();
     }
 
-    private decimal? AskQuantityForProduct(string productTitle)
+    private ReceiptItemDto? GetSelectedReceiptItem()
+    {
+        if (_receiptItemsGrid.CurrentRow?.DataBoundItem is ReceiptItemDto item)
+        {
+            return item;
+        }
+
+        return _receiptItemsGrid.SelectedRows.Count > 0
+            ? _receiptItemsGrid.SelectedRows[0].DataBoundItem as ReceiptItemDto
+            : null;
+    }
+
+    private decimal? AskQuantityForRecognizedProduct(ErpProductDto product, string barcode)
     {
         var answer = MessageBox.Show(
             "Нужно взвесить товар?",
@@ -697,10 +735,11 @@ public sealed class MainForm : Form
 
         if (answer == DialogResult.No)
         {
-            return _quantityBox.Value;
+            return 1m;
         }
 
-        using var form = new WeightProductForm(_scaleService, productTitle);
+        var title = $"Штрихкод: {barcode}{Environment.NewLine}Товар: {product.Name}";
+        using var form = new WeightProductForm(_scaleClient, title);
         return form.ShowDialog(this) == DialogResult.OK
             ? form.Weight
             : null;
@@ -1388,13 +1427,6 @@ public sealed class MainForm : Form
         _lastSpentBonuses = 0m;
         _lastEarnedBonuses = 0m;
 
-        if (_productIdBox.Maximum >= 1)
-        {
-            _productIdBox.Value = 1;
-        }
-
-        _barcodeBox.Clear();
-        _quantityBox.Value = 1;
         RefreshReceiptView();
     }
 
@@ -1440,8 +1472,7 @@ public sealed class MainForm : Form
         var hasItems = _currentReceipt?.Items.Count > 0;
 
         SetEnabled(_newReceiptButton, !hasReceipt || isFinished);
-        SetEnabled(_addItemByIdButton, isDraft);
-        SetEnabled(_addItemByBarcodeButton, isDraft);
+        SetEnabled(_recognizeBarcodeButton, isDraft);
         SetEnabled(_updateItemButton, isDraft);
         SetEnabled(_deleteItemButton, isDraft);
         SetEnabled(_calculateButton, isDraft && hasItems);
@@ -1547,6 +1578,11 @@ public sealed class MainForm : Form
                 ? "Сервер: недоступен"
                 : _connectionLabel.Text;
             MessageBox.Show(ex.Message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        catch (BarcodeScannerException ex)
+        {
+            LogClientError(ex);
+            MessageBox.Show(ex.Message, "Штрихкод", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         catch (InvalidOperationException ex)
         {

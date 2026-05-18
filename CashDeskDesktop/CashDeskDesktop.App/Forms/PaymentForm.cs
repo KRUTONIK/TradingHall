@@ -17,8 +17,11 @@ public sealed class PaymentForm : Form
     private readonly Label _lblRemainingAmountValue = new();
     private readonly Label _changeLabel = new();
     private readonly Label _certificateInfoLabel = new();
+    private readonly Label _acquiringStatusLabel = new();
     private readonly Button _addPaymentButton = new();
     private readonly Button _confirmButton = new();
+    private CancellationTokenSource? _cardPaymentPollingCts;
+    private bool _waitingCardPayment;
 
     public PaymentForm(CashDeskApiClient api, LocalReceiptDto receipt)
     {
@@ -58,18 +61,19 @@ public sealed class PaymentForm : Form
             Padding = new Padding(14)
         };
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 130));
-        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 145));
+        layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 178));
         layout.RowStyles.Add(new RowStyle(SizeType.Percent, 100));
         layout.RowStyles.Add(new RowStyle(SizeType.Absolute, 58));
 
         var totals = BuildSummaryPanel();
 
-        var paymentPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 2 };
+        var paymentPanel = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 5, RowCount = 3 };
         paymentPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 90));
         paymentPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
         paymentPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 115));
         paymentPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
         paymentPanel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
+        paymentPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
         paymentPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
         paymentPanel.RowStyles.Add(new RowStyle(SizeType.Absolute, 42));
 
@@ -98,6 +102,10 @@ public sealed class PaymentForm : Form
         _certificateInfoLabel.ForeColor = Color.DarkOrange;
         _certificateInfoLabel.TextAlign = ContentAlignment.MiddleLeft;
 
+        _acquiringStatusLabel.Dock = DockStyle.Fill;
+        _acquiringStatusLabel.ForeColor = Color.DarkBlue;
+        _acquiringStatusLabel.TextAlign = ContentAlignment.MiddleLeft;
+
         _addPaymentButton.Text = "Добавить оплату";
         _addPaymentButton.Dock = DockStyle.Fill;
         _addPaymentButton.Height = 34;
@@ -112,6 +120,8 @@ public sealed class PaymentForm : Form
         paymentPanel.Controls.Add(_certificateCodeBox, 1, 1);
         paymentPanel.SetColumnSpan(_certificateCodeBox, 3);
         paymentPanel.Controls.Add(_certificateInfoLabel, 4, 1);
+        paymentPanel.Controls.Add(_acquiringStatusLabel, 0, 2);
+        paymentPanel.SetColumnSpan(_acquiringStatusLabel, 5);
 
         _paymentsGrid.Dock = DockStyle.Fill;
         _paymentsGrid.ReadOnly = true;
@@ -244,6 +254,12 @@ public sealed class PaymentForm : Form
             return;
         }
 
+        if (paymentType == "Card")
+        {
+            await StartCardPaymentAsync(_amountBox.Value);
+            return;
+        }
+
         var certificateCode = paymentType == "GiftCertificate"
             ? _certificateCodeBox.Text.Trim()
             : null;
@@ -263,6 +279,83 @@ public sealed class PaymentForm : Form
         _certificateCodeBox.Clear();
         RefreshPaymentView();
         MessageBox.Show(BuildPaymentMessage(response), "Оплата", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    private async Task StartCardPaymentAsync(decimal amount)
+    {
+        StopCardPaymentPolling();
+        _waitingCardPayment = true;
+        UpdatePaymentInputState();
+        _acquiringStatusLabel.Text = "Создаём платёж Stripe...";
+
+        var payment = await _api.Payment.CreateCardPaymentAsync(UpdatedReceipt.LocalReceiptId, amount);
+        var checkoutUrl = string.IsNullOrWhiteSpace(payment.CheckoutUrl)
+            ? payment.ConfirmationUrl
+            : payment.CheckoutUrl;
+        if (string.IsNullOrWhiteSpace(checkoutUrl))
+        {
+            _waitingCardPayment = false;
+            UpdatePaymentInputState();
+            MessageBox.Show("Stripe не вернул ссылку на оплату", "Оплата картой", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            return;
+        }
+
+        OpenPaymentPage(checkoutUrl);
+        _acquiringStatusLabel.Text = "Ожидаем оплату через Stripe...";
+        MessageBox.Show("Откройте страницу оплаты в браузере", "Оплата картой", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
+        _cardPaymentPollingCts = new CancellationTokenSource();
+        await PollCardPaymentAsync(payment.PaymentId, _cardPaymentPollingCts.Token);
+    }
+
+    private async Task PollCardPaymentAsync(string paymentId, CancellationToken cancellationToken)
+    {
+        var startedAt = DateTime.UtcNow;
+        while (!cancellationToken.IsCancellationRequested)
+        {
+            var status = await _api.Payment.GetCardPaymentStatusAsync(paymentId, cancellationToken);
+            _acquiringStatusLabel.Text = status.Message;
+
+            if (status.Status == "Succeeded" && status.Paid)
+            {
+                if (status.Receipt is not null)
+                {
+                    UpdatedReceipt = status.Receipt;
+                }
+
+                _waitingCardPayment = false;
+                RefreshPaymentView();
+                MessageBox.Show("Оплата картой прошла успешно", "Оплата картой", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            if (status.Status is "Canceled" or "Failed")
+            {
+                _waitingCardPayment = false;
+                RefreshPaymentView();
+                MessageBox.Show(status.Message, "Оплата картой", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (DateTime.UtcNow - startedAt > TimeSpan.FromMinutes(3))
+            {
+                _waitingCardPayment = false;
+                RefreshPaymentView();
+                MessageBox.Show("Платёж пока не завершён", "Оплата картой", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                return;
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(2), cancellationToken);
+        }
+    }
+
+    private static void OpenPaymentPage(string confirmationUrl)
+    {
+        Process.Start(new ProcessStartInfo
+        {
+            FileName = confirmationUrl,
+            UseShellExecute = true
+        });
     }
 
     private async Task ConfirmPaidAsync()
@@ -321,6 +414,10 @@ public sealed class PaymentForm : Form
         _certificateCodeBox.Visible = isGiftCertificate;
         _certificateInfoLabel.Visible = isGiftCertificate;
         _changeLabel.Visible = isCash;
+        _amountBox.Enabled = !_waitingCardPayment;
+        _paymentTypeBox.Enabled = !_waitingCardPayment;
+        _certificateCodeBox.Enabled = !_waitingCardPayment;
+        _addPaymentButton.Enabled = RemainingAmount > 0 && !_waitingCardPayment;
 
         if (!isGiftCertificate)
         {
@@ -385,7 +482,7 @@ public sealed class PaymentForm : Form
         _lblRemainingAmountValue.ForeColor = remaining > 0 ? Color.DarkRed : Color.DarkGreen;
 
         _amountBox.Value = remaining > 0 ? Math.Min(remaining, _amountBox.Maximum) : 0m;
-        _addPaymentButton.Enabled = remaining > 0;
+        _addPaymentButton.Enabled = remaining > 0 && !_waitingCardPayment;
         _confirmButton.Enabled = paid >= total && total > 0;
         UpdatePaymentInputState();
     }
@@ -400,7 +497,10 @@ public sealed class PaymentForm : Form
                 MessageBoxButtons.OK,
                 MessageBoxIcon.Warning);
             e.Cancel = true;
+            return;
         }
+
+        StopCardPaymentPolling();
     }
 
     private async Task TryAsync(Func<Task> action)
@@ -414,6 +514,10 @@ public sealed class PaymentForm : Form
         {
             MessageBox.Show(ex.Message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
+        catch (OperationCanceledException) when (_cardPaymentPollingCts?.IsCancellationRequested == true)
+        {
+            _acquiringStatusLabel.Text = string.Empty;
+        }
         catch (Exception ex)
         {
             Debug.WriteLine(ex);
@@ -424,6 +528,19 @@ public sealed class PaymentForm : Form
         {
             UseWaitCursor = false;
         }
+    }
+
+    private void StopCardPaymentPolling()
+    {
+        if (_cardPaymentPollingCts is null)
+        {
+            return;
+        }
+
+        _cardPaymentPollingCts.Cancel();
+        _cardPaymentPollingCts.Dispose();
+        _cardPaymentPollingCts = null;
+        _waitingCardPayment = false;
     }
 
     private static string TranslatePaymentType(string? paymentType)

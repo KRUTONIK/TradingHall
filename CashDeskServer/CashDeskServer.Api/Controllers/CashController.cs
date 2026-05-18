@@ -3,9 +3,11 @@ using CashDeskServer.Api.Clients;
 using CashDeskServer.Api.Infrastructure.Persistence;
 using CashDeskServer.Api.Models.Cash;
 using CashDeskServer.Api.Models.Messaging;
+using CashDeskServer.Api.Services.Acquiring;
 using CashDeskServer.Api.Services.Audit;
 using CashDeskServer.Api.State;
 using CashDeskServer.Api.Workstation;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -23,6 +25,7 @@ public sealed class CashController : ControllerBase
     private readonly CashDeskSessionState _sessionState;
     private readonly ILocalCashDeskStorage _storage;
     private readonly WorkstationCodeProvider _workstationCodeProvider;
+    private readonly IStripeAcquiringService _stripeAcquiringService;
     private readonly ICashOperationLogger _operationLogger;
     private readonly ILogger<CashController> _logger;
 
@@ -31,6 +34,7 @@ public sealed class CashController : ControllerBase
         CashDeskSessionState sessionState,
         ILocalCashDeskStorage storage,
         WorkstationCodeProvider workstationCodeProvider,
+        IStripeAcquiringService? stripeAcquiringService = null,
         ICashOperationLogger? operationLogger = null,
         ILogger<CashController>? logger = null)
     {
@@ -38,6 +42,7 @@ public sealed class CashController : ControllerBase
         _sessionState = sessionState;
         _storage = storage;
         _workstationCodeProvider = workstationCodeProvider;
+        _stripeAcquiringService = stripeAcquiringService ?? new DisabledStripeAcquiringService();
         _operationLogger = operationLogger ?? NoopCashOperationLogger.Instance;
         _logger = logger ?? NullLogger<CashController>.Instance;
     }
@@ -142,6 +147,41 @@ public sealed class CashController : ControllerBase
         catch (InvalidOperationException ex)
         {
             return BadRequest(new { error = ex.Message });
+        }
+    }
+
+    [HttpGet("products/by-barcode/{barcode}")]
+    public async Task<IActionResult> GetProductByBarcode(
+        [FromRoute] string barcode,
+        CancellationToken cancellationToken)
+    {
+        if (!_sessionState.IsCashierLoggedIn)
+        {
+            return Unauthorized(new { error = "Сначала войдите под кассиром" });
+        }
+
+        if (string.IsNullOrWhiteSpace(barcode))
+        {
+            return BadRequest(new { error = "Штрихкод не указан" });
+        }
+
+        try
+        {
+            var product = await _erpClient.GetProductByBarcodeAsync(
+                barcode.Trim(),
+                _sessionState.CashierToken!,
+                cancellationToken);
+
+            if (product is null)
+            {
+                return NotFound(new { error = $"Товар со штрихкодом {barcode.Trim()} не найден" });
+            }
+
+            return Ok(product);
+        }
+        catch (ExternalApiException ex)
+        {
+            return StatusCode(ex.StatusCode, new { error = "Не удалось получить товар из ERP" });
         }
     }
 
@@ -536,6 +576,228 @@ public sealed class CashController : ControllerBase
         }
     }
 
+    [HttpPost("receipts/{localReceiptId}/payments/card/create")]
+    public async Task<IActionResult> CreateCardPayment(
+        [FromRoute] string localReceiptId,
+        [FromBody] CreateCardPaymentRequest request,
+        CancellationToken cancellationToken)
+    {
+        var readinessError = await CheckCashReadinessAsync(cancellationToken);
+        if (readinessError.Result is not null)
+        {
+            return readinessError.Result;
+        }
+
+        if (request.Amount <= 0)
+        {
+            return BadRequest(new { error = "Сумма оплаты должна быть больше нуля" });
+        }
+
+        var receipt = await _storage.GetReceiptAsync(localReceiptId, null, cancellationToken);
+        if (receipt is null)
+        {
+            return NotFound(new { error = "Чек не найден" });
+        }
+
+        if (receipt.Status == "Paid")
+        {
+            return BadRequest(new { error = "Чек уже оплачен" });
+        }
+
+        if (receipt.Status != "ReadyForPayment" && receipt.Status != "PartiallyPaid")
+        {
+            return BadRequest(new { error = "Чек ещё не готов к оплате" });
+        }
+
+        var remainingAmount = receipt.FinalAmount - receipt.PaidAmount;
+        if (remainingAmount <= 0)
+        {
+            return BadRequest(new { error = "Чек уже оплачен" });
+        }
+
+        if (request.Amount > remainingAmount)
+        {
+            return BadRequest(new { error = "Картой нельзя оплатить больше остатка по чеку" });
+        }
+
+        try
+        {
+            var externalPayment = await _stripeAcquiringService.CreateCheckoutSessionAsync(
+                receipt,
+                request.Amount,
+                cancellationToken);
+
+            var savedPayment = await _storage.AddExternalPaymentAsync(
+                receipt.LocalReceiptId,
+                externalPayment.Provider,
+                externalPayment.ProviderSessionId,
+                externalPayment.ProviderPaymentIntentId,
+                externalPayment.Status,
+                externalPayment.Amount,
+                externalPayment.Currency,
+                externalPayment.CheckoutUrl,
+                externalPayment.ErrorMessage,
+                cancellationToken);
+
+            await _operationLogger.LogAsync(
+                "PaymentAccepted",
+                "Создан платёж картой через эквайринг",
+                receipt.ShiftId,
+                receipt.LocalReceiptId,
+                new
+                {
+                    savedPayment.Provider,
+                    savedPayment.ProviderPaymentId,
+                    savedPayment.Amount,
+                    savedPayment.Status
+                },
+                cancellationToken);
+
+            return Ok(new CreateCardPaymentResponse(
+                savedPayment.ProviderPaymentId,
+                savedPayment.Provider,
+                savedPayment.ProviderPaymentId,
+                savedPayment.Status,
+                savedPayment.Amount,
+                savedPayment.Currency,
+                savedPayment.ConfirmationUrl ?? string.Empty));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (HttpRequestException ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Не удалось создать платёж Stripe: localReceiptId={LocalReceiptId}, amount={Amount}",
+                localReceiptId,
+                request.Amount);
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = "Не удалось создать платёж Stripe" });
+        }
+    }
+
+    [HttpGet("payments/{paymentId}/status")]
+    public async Task<IActionResult> GetCardPaymentStatus(
+        [FromRoute] string paymentId,
+        CancellationToken cancellationToken)
+    {
+        if (!_sessionState.IsCashierLoggedIn)
+        {
+            return Unauthorized(new { error = "Сначала нужно войти под кассиром" });
+        }
+
+        var externalPayment = await _storage.GetExternalPaymentAsync(paymentId, cancellationToken);
+        if (externalPayment is null)
+        {
+            return NotFound(new { error = "Платёж не найден" });
+        }
+
+        try
+        {
+            var status = await _stripeAcquiringService.GetCheckoutSessionStatusAsync(
+                externalPayment.ProviderPaymentId,
+                cancellationToken);
+
+            var updatedPayment = await _storage.UpdateExternalPaymentStatusAsync(
+                externalPayment.ProviderPaymentId,
+                status.ProviderPaymentIntentId,
+                status.Status,
+                status.PaidAt,
+                status.ErrorMessage,
+                cancellationToken);
+
+            var receipt = await _storage.GetReceiptAsync(updatedPayment.LocalReceiptId, null, cancellationToken);
+            if (receipt is null)
+            {
+                return NotFound(new { error = "Чек не найден" });
+            }
+
+            if (status.Status == "Succeeded")
+            {
+                if (!receipt.Payments.Any(x =>
+                        string.Equals(x.ExternalProvider, updatedPayment.Provider, StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(x.ExternalPaymentId, updatedPayment.ProviderPaymentId, StringComparison.OrdinalIgnoreCase)))
+                {
+                    receipt = await _storage.UpdateReceiptPaymentAsync(
+                        receipt.LocalReceiptId,
+                        "Card",
+                        updatedPayment.Amount,
+                        null,
+                        null,
+                        null,
+                        null,
+                        updatedPayment.Provider,
+                        updatedPayment.ProviderPaymentId,
+                        cancellationToken);
+
+                    await _operationLogger.LogAsync(
+                        "PaymentAccepted",
+                        "Оплата картой прошла успешно",
+                        receipt.ShiftId,
+                        receipt.LocalReceiptId,
+                        new
+                        {
+                            updatedPayment.Provider,
+                            updatedPayment.ProviderPaymentId,
+                            updatedPayment.Amount
+                        },
+                        cancellationToken);
+                }
+
+                return Ok(new CardPaymentStatusResponse(
+                    updatedPayment.ProviderPaymentId,
+                    updatedPayment.Provider,
+                    updatedPayment.Status,
+                    true,
+                    "Оплата картой прошла успешно",
+                    receipt));
+            }
+
+            if (status.Status == "Canceled")
+            {
+                return Ok(new CardPaymentStatusResponse(
+                    updatedPayment.ProviderPaymentId,
+                    updatedPayment.Provider,
+                    updatedPayment.Status,
+                    false,
+                    status.ErrorMessage ?? "Платёж отменён",
+                    receipt));
+            }
+
+            if (status.Status == "Failed")
+            {
+                return Ok(new CardPaymentStatusResponse(
+                    updatedPayment.ProviderPaymentId,
+                    updatedPayment.Provider,
+                    updatedPayment.Status,
+                    false,
+                    status.ErrorMessage ?? "Не удалось проверить платёж",
+                    receipt));
+            }
+
+            return Ok(new CardPaymentStatusResponse(
+                updatedPayment.ProviderPaymentId,
+                updatedPayment.Provider,
+                updatedPayment.Status,
+                false,
+                "Платёж пока не завершён",
+                receipt));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+        catch (HttpRequestException ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Не удалось проверить платёж Stripe: paymentId={PaymentId}",
+                paymentId);
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = "Не удалось проверить платёж Stripe" });
+        }
+    }
+
     [HttpPost("pay")]
     public async Task<IActionResult> Pay([FromBody] PayReceiptRequest request, CancellationToken cancellationToken)
     {
@@ -554,6 +816,11 @@ public sealed class CashController : ControllerBase
         if (paymentType is null)
         {
             return BadRequest(new { error = "Неподдерживаемый тип оплаты" });
+        }
+
+        if (paymentType == "Card")
+        {
+            return BadRequest(new { error = "Для оплаты картой создайте платёж через эквайринг" });
         }
 
         var certificateCode = string.IsNullOrWhiteSpace(request.CertificateCode)

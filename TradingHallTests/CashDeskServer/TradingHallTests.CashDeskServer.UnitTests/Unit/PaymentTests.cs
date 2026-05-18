@@ -4,6 +4,7 @@ using CashDeskServer.Api.Clients;
 using CashDeskServer.Api.Controllers;
 using CashDeskServer.Api.Infrastructure.Persistence;
 using CashDeskServer.Api.Models.Cash;
+using CashDeskServer.Api.Services.Acquiring;
 using CashDeskServer.Api.State;
 using CashDeskServer.Api.Workstation;
 using Microsoft.AspNetCore.Mvc;
@@ -24,7 +25,7 @@ public sealed class PaymentTests
         await using var db = scope.CreateDbContext();
         var storage = scope.CreateStorage(db);
         var receipt = await CreateReadyReceiptAsync(storage);
-        var controller = CreateController(storage);
+        var controller = CreateController(storage, acquiringService: new TestAcquiringService());
 
         var result = await controller.Pay(
             TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, "Cash", 100m),
@@ -37,25 +38,40 @@ public sealed class PaymentTests
         Assert.Equal(100m, response.Receipt.PaidAmount);
     }
 
-    [Theory]
-    [InlineData("Cash")]
-    [InlineData("Card")]
-    public async Task Pay_WhenPaymentTypeSupported_ShouldReturnSuccess(string paymentType)
+    [Fact]
+    public async Task Pay_WhenCashPaymentTypeSupported_ShouldReturnSuccess()
     {
         using var scope = new LocalDbTestScope();
         await using var db = scope.CreateDbContext();
         var storage = scope.CreateStorage(db);
         var receipt = await CreateReadyReceiptAsync(storage);
-        var controller = CreateController(storage);
+        var controller = CreateController(storage, acquiringService: new TestAcquiringService());
 
         var result = await controller.Pay(
-            TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, paymentType, 100m),
+            TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, "Cash", 100m),
             CancellationToken.None);
 
         var ok = Assert.IsType<OkObjectResult>(result);
         var response = Assert.IsType<PayReceiptResponse>(ok.Value);
-        Assert.Equal(paymentType, response.Receipt.PaymentType);
+        Assert.Equal("Cash", response.Receipt.PaymentType);
         Assert.Contains("успешно", response.Message);
+    }
+
+    [Fact]
+    public async Task Pay_WhenCardUsedThroughOldEndpoint_ShouldReturnBadRequest()
+    {
+        using var scope = new LocalDbTestScope();
+        await using var db = scope.CreateDbContext();
+        var storage = scope.CreateStorage(db);
+        var receipt = await CreateReadyReceiptAsync(storage);
+        var controller = CreateController(storage, acquiringService: new TestAcquiringService());
+
+        var result = await controller.Pay(
+            TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, "Card", 100m),
+            CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Equal("Для оплаты картой создайте платёж через эквайринг", AssertHelper.GetError(result));
     }
 
     [Fact]
@@ -65,7 +81,7 @@ public sealed class PaymentTests
         await using var db = scope.CreateDbContext();
         var storage = scope.CreateStorage(db);
         await OpenShiftAsync(storage);
-        var controller = CreateController(storage);
+        var controller = CreateController(storage, acquiringService: new TestAcquiringService());
 
         var result = await controller.Pay(
             TestDataFactory.CreatePayRequest("missing", "Cash", 100m),
@@ -121,37 +137,34 @@ public sealed class PaymentTests
         await using var db = scope.CreateDbContext();
         var storage = scope.CreateStorage(db);
         var receipt = await CreateReadyReceiptAsync(storage);
-        var controller = CreateController(storage);
+        var controller = CreateController(storage, acquiringService: new TestAcquiringService());
 
         await controller.Pay(
             TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, "Cash", 40m),
             CancellationToken.None);
-        var result = await controller.Pay(
-            TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, "Card", 60m),
-            CancellationToken.None);
+        var response = await PayByCardThroughAcquiringAsync(controller, receipt.LocalReceiptId, 60m);
 
-        var ok = Assert.IsType<OkObjectResult>(result);
-        var response = Assert.IsType<PayReceiptResponse>(ok.Value);
-        Assert.Equal("Paid", response.Receipt.Status);
+        Assert.Equal("Paid", response.Receipt!.Status);
         Assert.Equal("Mixed", response.Receipt.PaymentType);
         Assert.Equal(100m, response.Receipt.PaidAmount);
         Assert.Equal(2, response.Receipt.Payments.Count);
     }
 
     [Fact]
-    public async Task Pay_WhenPaymentAmountMoreThanRemaining_ShouldReturnBadRequest()
+    public async Task CreateCardPayment_WhenPaymentAmountMoreThanRemaining_ShouldReturnBadRequest()
     {
         using var scope = new LocalDbTestScope();
         await using var db = scope.CreateDbContext();
         var storage = scope.CreateStorage(db);
         var receipt = await CreateReadyReceiptAsync(storage);
-        var controller = CreateController(storage);
+        var controller = CreateController(storage, acquiringService: new TestAcquiringService());
         await controller.Pay(
             TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, "Cash", 40m),
             CancellationToken.None);
 
-        var result = await controller.Pay(
-            TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, "Card", 70m),
+        var result = await controller.CreateCardPayment(
+            receipt.LocalReceiptId,
+            new CreateCardPaymentRequest(70m),
             CancellationToken.None);
 
         Assert.IsType<BadRequestObjectResult>(result);
@@ -165,7 +178,7 @@ public sealed class PaymentTests
         await using var db = scope.CreateDbContext();
         var storage = scope.CreateStorage(db);
         var receipt = await CreateReadyReceiptAsync(storage);
-        var controller = CreateController(storage);
+        var controller = CreateController(storage, acquiringService: new TestAcquiringService());
 
         var result = await controller.Pay(
             TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, "Cash", 150m),
@@ -193,14 +206,12 @@ public sealed class PaymentTests
         await using var db = scope.CreateDbContext();
         var storage = scope.CreateStorage(db);
         var receipt = await CreateReadyReceiptAsync(storage);
-        var controller = CreateController(storage);
+        var controller = CreateController(storage, acquiringService: new TestAcquiringService());
 
         await controller.Pay(
             TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, "Cash", 40m),
             CancellationToken.None);
-        await controller.Pay(
-            TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, "Card", 60m),
-            CancellationToken.None);
+        await PayByCardThroughAcquiringAsync(controller, receipt.LocalReceiptId, 60m);
 
         var payments = await storage.GetReceiptPaymentsAsync(receipt.LocalReceiptId, CancellationToken.None);
 
@@ -216,7 +227,7 @@ public sealed class PaymentTests
         await using var db = scope.CreateDbContext();
         var storage = scope.CreateStorage(db);
         var receipt = await CreateReadyReceiptAsync(storage);
-        var controller = CreateController(storage);
+        var controller = CreateController(storage, acquiringService: new TestAcquiringService());
 
         var result = await controller.Pay(
             TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, "GiftCertificate", 100m),
@@ -319,13 +330,11 @@ public sealed class PaymentTests
         await using var db = scope.CreateDbContext();
         var storage = scope.CreateStorage(db);
         var receipt = await CreateReadyReceiptAsync(storage);
-        var controller = CreateController(storage);
+        var controller = CreateController(storage, acquiringService: new TestAcquiringService());
         await controller.Pay(
             TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, "Cash", 40m),
             CancellationToken.None);
-        await controller.Pay(
-            TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, "Card", 60m),
-            CancellationToken.None);
+        await PayByCardThroughAcquiringAsync(controller, receipt.LocalReceiptId, 60m);
 
         var result = await controller.ConfirmPaid(
             TestDataFactory.CreateConfirmPaidRequest(receipt.LocalReceiptId),
@@ -350,13 +359,11 @@ public sealed class PaymentTests
             path = request.RequestUri?.AbsolutePath;
             body = request.Content?.ReadAsStringAsync().GetAwaiter().GetResult();
             return CreateConfirmResponse();
-        });
+        }, acquiringService: new TestAcquiringService());
         await controller.Pay(
             TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, "Cash", 40m),
             CancellationToken.None);
-        await controller.Pay(
-            TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, "Card", 60m),
-            CancellationToken.None);
+        await PayByCardThroughAcquiringAsync(controller, receipt.LocalReceiptId, 60m);
 
         var result = await controller.ConfirmPaid(
             TestDataFactory.CreateConfirmPaidRequest(receipt.LocalReceiptId),
@@ -507,6 +514,130 @@ public sealed class PaymentTests
         Assert.Equal("Чек уже оплачен", AssertHelper.GetError(result));
     }
 
+    [Fact]
+    public async Task CreateCardPayment_WhenAcquiringReturnsUrl_ShouldCreatePendingExternalPayment()
+    {
+        using var scope = new LocalDbTestScope();
+        await using var db = scope.CreateDbContext();
+        var storage = scope.CreateStorage(db);
+        var receipt = await CreateReadyReceiptAsync(storage);
+        var controller = CreateController(storage, acquiringService: new TestAcquiringService());
+
+        var result = await controller.CreateCardPayment(
+            receipt.LocalReceiptId,
+            new CreateCardPaymentRequest(100m),
+            CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        var response = Assert.IsType<CreateCardPaymentResponse>(ok.Value);
+        Assert.Equal("Stripe", response.Provider);
+        Assert.Equal(response.PaymentId, response.ProviderSessionId);
+        Assert.Equal("Pending", response.Status);
+        Assert.Equal(100m, response.Amount);
+        Assert.StartsWith("https://", response.CheckoutUrl);
+    }
+
+    [Fact]
+    public async Task CreateCardPayment_WhenStripeDisabled_ShouldReturnReadableError()
+    {
+        using var scope = new LocalDbTestScope();
+        await using var db = scope.CreateDbContext();
+        var storage = scope.CreateStorage(db);
+        var receipt = await CreateReadyReceiptAsync(storage);
+        var controller = CreateController(storage, acquiringService: new DisabledStripeAcquiringService());
+
+        var result = await controller.CreateCardPayment(
+            receipt.LocalReceiptId,
+            new CreateCardPaymentRequest(100m),
+            CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Equal("Эквайринг Stripe не настроен", AssertHelper.GetError(result));
+    }
+
+    [Fact]
+    public async Task GetCardPaymentStatus_WhenPending_ShouldNotAddPayment()
+    {
+        using var scope = new LocalDbTestScope();
+        await using var db = scope.CreateDbContext();
+        var storage = scope.CreateStorage(db);
+        var receipt = await CreateReadyReceiptAsync(storage);
+        var acquiring = new TestAcquiringService { StatusToReturn = "Pending" };
+        var controller = CreateController(storage, acquiringService: acquiring);
+        var created = await CreateCardPaymentAsync(controller, receipt.LocalReceiptId, 100m);
+
+        var result = await controller.GetCardPaymentStatus(created.PaymentId, CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        var response = Assert.IsType<CardPaymentStatusResponse>(ok.Value);
+        Assert.False(response.Paid);
+        Assert.Equal("Pending", response.Status);
+        Assert.Empty(response.Receipt!.Payments);
+    }
+
+    [Fact]
+    public async Task GetCardPaymentStatus_WhenSucceeded_ShouldAddPaymentOnlyOnce()
+    {
+        using var scope = new LocalDbTestScope();
+        await using var db = scope.CreateDbContext();
+        var storage = scope.CreateStorage(db);
+        var receipt = await CreateReadyReceiptAsync(storage);
+        var acquiring = new TestAcquiringService { StatusToReturn = "Succeeded" };
+        var controller = CreateController(storage, acquiringService: acquiring);
+        var created = await CreateCardPaymentAsync(controller, receipt.LocalReceiptId, 100m);
+
+        await controller.GetCardPaymentStatus(created.PaymentId, CancellationToken.None);
+        var result = await controller.GetCardPaymentStatus(created.PaymentId, CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        var response = Assert.IsType<CardPaymentStatusResponse>(ok.Value);
+        Assert.True(response.Paid);
+        Assert.Equal("Paid", response.Receipt!.Status);
+        var payment = Assert.Single(response.Receipt.Payments);
+        Assert.Equal("Card", payment.PaymentType);
+        Assert.Equal("Stripe", payment.ExternalProvider);
+        Assert.Equal(created.PaymentId, payment.ExternalPaymentId);
+    }
+
+    [Fact]
+    public async Task GetCardPaymentStatus_WhenCanceled_ShouldNotAddPayment()
+    {
+        using var scope = new LocalDbTestScope();
+        await using var db = scope.CreateDbContext();
+        var storage = scope.CreateStorage(db);
+        var receipt = await CreateReadyReceiptAsync(storage);
+        var acquiring = new TestAcquiringService { StatusToReturn = "Canceled" };
+        var controller = CreateController(storage, acquiringService: acquiring);
+        var created = await CreateCardPaymentAsync(controller, receipt.LocalReceiptId, 100m);
+
+        var result = await controller.GetCardPaymentStatus(created.PaymentId, CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        var response = Assert.IsType<CardPaymentStatusResponse>(ok.Value);
+        Assert.False(response.Paid);
+        Assert.Equal("Canceled", response.Status);
+        Assert.Empty(response.Receipt!.Payments);
+    }
+
+    [Fact]
+    public async Task CreateCardPayment_WhenReceiptAlreadyPaid_ShouldReturnBadRequest()
+    {
+        using var scope = new LocalDbTestScope();
+        await using var db = scope.CreateDbContext();
+        var storage = scope.CreateStorage(db);
+        var receipt = await CreateReadyReceiptAsync(storage);
+        var controller = CreateController(storage, acquiringService: new TestAcquiringService());
+        await controller.Pay(TestDataFactory.CreatePayRequest(receipt.LocalReceiptId, "Cash", 100m), CancellationToken.None);
+
+        var result = await controller.CreateCardPayment(
+            receipt.LocalReceiptId,
+            new CreateCardPaymentRequest(100m),
+            CancellationToken.None);
+
+        Assert.IsType<BadRequestObjectResult>(result);
+        Assert.Equal("Чек уже оплачен", AssertHelper.GetError(result));
+    }
+
     private static async Task<LocalReceipt> CreateReadyReceiptAsync(ILocalCashDeskStorage storage)
     {
         var shift = await OpenShiftAsync(storage);
@@ -531,7 +662,8 @@ public sealed class PaymentTests
 
     private static CashController CreateController(
         ILocalCashDeskStorage storage,
-        Func<HttpRequestMessage, HttpResponseMessage>? erpHandler = null)
+        Func<HttpRequestMessage, HttpResponseMessage>? erpHandler = null,
+        IStripeAcquiringService? acquiringService = null)
     {
         var session = new CashDeskSessionState();
         session.SetCashier("token-test", TestDataFactory.CashierLogin, TestDataFactory.CashierName);
@@ -549,7 +681,32 @@ public sealed class PaymentTests
             erp,
             session,
             storage,
-            new WorkstationCodeProvider(config));
+            new WorkstationCodeProvider(config),
+            acquiringService ?? new TestAcquiringService());
+    }
+
+    private static async Task<CreateCardPaymentResponse> CreateCardPaymentAsync(
+        CashController controller,
+        string localReceiptId,
+        decimal amount)
+    {
+        var createResult = await controller.CreateCardPayment(
+            localReceiptId,
+            new CreateCardPaymentRequest(amount),
+            CancellationToken.None);
+        var ok = Assert.IsType<OkObjectResult>(createResult);
+        return Assert.IsType<CreateCardPaymentResponse>(ok.Value);
+    }
+
+    private static async Task<CardPaymentStatusResponse> PayByCardThroughAcquiringAsync(
+        CashController controller,
+        string localReceiptId,
+        decimal amount)
+    {
+        var created = await CreateCardPaymentAsync(controller, localReceiptId, amount);
+        var statusResult = await controller.GetCardPaymentStatus(created.PaymentId, CancellationToken.None);
+        var ok = Assert.IsType<OkObjectResult>(statusResult);
+        return Assert.IsType<CardPaymentStatusResponse>(ok.Value);
     }
 
     private static HttpResponseMessage CreateConfirmResponse()
@@ -557,5 +714,43 @@ public sealed class PaymentTests
         return StubHttpMessageHandler.Json(
             HttpStatusCode.OK,
             JsonSerializer.Serialize(TestDataFactory.CreateConfirmedWorkflowResult()));
+    }
+
+    private sealed class TestAcquiringService : IStripeAcquiringService
+    {
+        private int _counter;
+
+        public string StatusToReturn { get; set; } = "Succeeded";
+
+        public Task<StripeCheckoutPayment> CreateCheckoutSessionAsync(
+            LocalReceipt receipt,
+            decimal amount,
+            CancellationToken cancellationToken)
+        {
+            var sessionId = $"cs_test_{Interlocked.Increment(ref _counter)}";
+            return Task.FromResult(new StripeCheckoutPayment(
+                "Stripe",
+                sessionId,
+                null,
+                "Pending",
+                amount,
+                "rub",
+                $"https://checkout.stripe.test/pay/{sessionId}",
+                DateTime.UtcNow));
+        }
+
+        public Task<StripeCheckoutPaymentStatus> GetCheckoutSessionStatusAsync(
+            string providerSessionId,
+            CancellationToken cancellationToken)
+        {
+            return Task.FromResult(new StripeCheckoutPaymentStatus(
+                "Stripe",
+                providerSessionId,
+                StatusToReturn == "Succeeded" ? "pi_test_123" : null,
+                StatusToReturn,
+                StatusToReturn == "Succeeded",
+                StatusToReturn == "Succeeded" ? DateTime.UtcNow : null,
+                StatusToReturn == "Canceled" ? "Платёж отменён" : null));
+        }
     }
 }

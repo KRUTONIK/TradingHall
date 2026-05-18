@@ -34,6 +34,13 @@ public sealed class ReceiptApiClient
             cancellationToken);
     }
 
+    public Task<ErpProductDto> GetProductByBarcodeAsync(string barcode, CancellationToken cancellationToken = default)
+    {
+        return _api.GetAsync<ErpProductDto>(
+            $"/api/cash/products/by-barcode/{Uri.EscapeDataString(barcode)}",
+            cancellationToken);
+    }
+
     public Task<LocalReceiptDto> UpdateItemAsync(string localReceiptId, int productId, decimal quantity, CancellationToken cancellationToken = default)
     {
         return _api.PutAsync<LocalReceiptDto>(

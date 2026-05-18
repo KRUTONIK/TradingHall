@@ -36,6 +36,7 @@ public sealed class ErpDbContext : DbContext, IErpDbContext
 
         modelBuilder.Entity<Cashier>().HasIndex(x => x.Login).IsUnique();
         modelBuilder.Entity<Product>().HasIndex(x => x.Name);
+        modelBuilder.Entity<Product>().HasIndex(x => x.Barcode).IsUnique();
         modelBuilder.Entity<GiftCertificate>().HasIndex(x => x.Code).IsUnique();
         modelBuilder.Entity<Workstation>().HasIndex(x => x.WorkstationCode).IsUnique();
         modelBuilder.Entity<InboxMessage>().HasIndex(x => x.MessageId).IsUnique();
@@ -50,6 +51,8 @@ public sealed class ErpDbContext : DbContext, IErpDbContext
             .Property(x => x.RequestedBonuses).HasPrecision(10, 2);
         modelBuilder.Entity<Product>()
             .Property(x => x.Price).HasPrecision(10, 2);
+        modelBuilder.Entity<Product>()
+            .Property(x => x.Barcode).HasMaxLength(100);
         modelBuilder.Entity<GiftCertificate>()
             .Property(x => x.Code).HasMaxLength(64);
         modelBuilder.Entity<GiftCertificate>()

@@ -27,4 +27,27 @@ public sealed class ProductsController : ControllerBase
 
         return Ok(data);
     }
+
+    [HttpGet("by-barcode/{barcode}")]
+    public async Task<IActionResult> GetByBarcode(string barcode, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(barcode))
+        {
+            return BadRequest(new { error = "Штрихкод не указан" });
+        }
+
+        var normalizedBarcode = barcode.Trim();
+        var product = await _dbContext.Products
+            .AsNoTracking()
+            .FirstOrDefaultAsync(
+                x => !x.IsDeleted && x.Barcode == normalizedBarcode,
+                cancellationToken);
+
+        if (product is null)
+        {
+            return NotFound(new { error = $"Товар со штрихкодом {normalizedBarcode} не найден" });
+        }
+
+        return Ok(product);
+    }
 }

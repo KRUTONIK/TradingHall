@@ -2,8 +2,11 @@ using CashDeskDesktop.App;
 using CashDeskDesktop.App.Api;
 using CashDeskDesktop.App.Forms;
 using CashDeskDesktop.App.Models;
+using CashDeskDesktop.App.Services.Barcode;
 using CashDeskDesktop.App.Services.Printing;
+using CashDeskDesktop.App.Services.Scale;
 using System.Drawing.Printing;
+using System.Net;
 using Xunit;
 
 namespace TradingHallTests.CashDeskDesktopTests.UnitTests;
@@ -17,6 +20,12 @@ public sealed class CashDeskDesktopClientTests
 
         Assert.Equal("http://localhost:8083", config.CashDeskApi.BaseUrl);
         Assert.Equal("WS-TEST-01", config.Workstation.WorkstationCode);
+        Assert.True(config.Scale.Enabled);
+        Assert.Equal("http://localhost:8090", config.Scale.BaseUrl);
+        Assert.Equal(5, config.Scale.TimeoutSeconds);
+        Assert.True(config.BarcodeScanner.Enabled);
+        Assert.Equal("http://localhost:8091", config.BarcodeScanner.BaseUrl);
+        Assert.Equal(10, config.BarcodeScanner.TimeoutSeconds);
     }
 
     [Fact]
@@ -171,6 +180,173 @@ public sealed class CashDeskDesktopClientTests
         Assert.IsType<WindowsReceiptPrinterService>(printer);
     }
 
+    [Fact]
+    public async Task HttpScaleClient_WhenResponseIsValid_ShouldParseWeight()
+    {
+        var client = CreateScaleClient("""
+            {
+              "success": true,
+              "weight": 1.245,
+              "unit": "kg",
+              "deviceName": "Python Scale Simulator",
+              "createdAt": "2026-05-18T12:00:00Z"
+            }
+            """);
+
+        var result = await client.GetWeightAsync();
+
+        Assert.True(result.Success);
+        Assert.Equal(1.245m, result.Weight);
+        Assert.Equal("kg", result.Unit);
+        Assert.Equal("Python Scale Simulator", result.DeviceName);
+    }
+
+    [Fact]
+    public async Task HttpScaleClient_WhenScaleIsUnavailable_ShouldReturnReadableError()
+    {
+        var httpClient = new HttpClient(new TestHttpMessageHandler(_ => throw new HttpRequestException("connection refused")));
+        var client = new HttpScaleClient(new ScaleOptions { BaseUrl = "http://scale.test" }, httpClient);
+
+        var exception = await Assert.ThrowsAsync<ScaleClientException>(() => client.GetWeightAsync());
+
+        Assert.Equal("Весы недоступны. Проверьте, что запущен scale_simulator.py", exception.Message);
+    }
+
+    [Fact]
+    public async Task HttpScaleClient_WhenWeightIsZero_ShouldReturnReadableError()
+    {
+        var client = CreateScaleClient("""
+            {
+              "success": true,
+              "weight": 0,
+              "unit": "kg",
+              "deviceName": "Python Scale Simulator",
+              "createdAt": "2026-05-18T12:00:00Z"
+            }
+            """);
+
+        var exception = await Assert.ThrowsAsync<ScaleClientException>(() => client.GetWeightAsync());
+
+        Assert.Equal("Получен некорректный вес", exception.Message);
+    }
+
+    [Fact]
+    public async Task HttpScaleClient_WhenStatusIsReady_ShouldReturnTrue()
+    {
+        var client = CreateScaleClient("""
+            {
+              "success": true,
+              "status": "Ready",
+              "deviceName": "Python Scale Simulator"
+            }
+            """);
+
+        Assert.True(await client.CheckConnectionAsync());
+    }
+
+    [Fact]
+    public async Task HttpBarcodeScannerClient_WhenResponseIsValid_ShouldParseBarcode()
+    {
+        var imagePath = CreateTempImageStub();
+        try
+        {
+            var client = CreateBarcodeClient(request =>
+            {
+                Assert.Equal(HttpMethod.Post, request.Method);
+                Assert.EndsWith("/api/barcode/recognize", request.RequestUri!.AbsolutePath);
+                Assert.IsType<MultipartFormDataContent>(request.Content);
+
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""
+                        {
+                          "success": true,
+                          "barcode": "100000000001",
+                          "format": "CODE128",
+                          "message": "Штрихкод распознан"
+                        }
+                        """)
+                };
+            });
+
+            var result = await client.RecognizeFromImageAsync(imagePath);
+
+            Assert.True(result.Success);
+            Assert.Equal("100000000001", result.Barcode);
+            Assert.Equal("CODE128", result.Format);
+        }
+        finally
+        {
+            File.Delete(imagePath);
+        }
+    }
+
+    [Fact]
+    public async Task HttpBarcodeScannerClient_WhenScannerReturnsFailure_ShouldReturnReadableError()
+    {
+        var imagePath = CreateTempImageStub();
+        try
+        {
+            var client = CreateBarcodeClient(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""
+                    {
+                      "success": false,
+                      "barcode": null,
+                      "format": null,
+                      "message": "Штрихкод не найден на изображении"
+                    }
+                    """)
+            });
+
+            var exception = await Assert.ThrowsAsync<BarcodeScannerException>(() =>
+                client.RecognizeFromImageAsync(imagePath));
+
+            Assert.Equal("Штрихкод не найден на изображении", exception.Message);
+        }
+        finally
+        {
+            File.Delete(imagePath);
+        }
+    }
+
+    [Fact]
+    public async Task HttpBarcodeScannerClient_WhenServiceUnavailable_ShouldReturnReadableError()
+    {
+        var imagePath = CreateTempImageStub();
+        try
+        {
+            var httpClient = new HttpClient(new TestHttpMessageHandler(_ => throw new HttpRequestException("connection refused")));
+            var client = new HttpBarcodeScannerClient(new BarcodeScannerOptions { BaseUrl = "http://barcode.test" }, httpClient);
+
+            var exception = await Assert.ThrowsAsync<BarcodeScannerException>(() =>
+                client.RecognizeFromImageAsync(imagePath));
+
+            Assert.Equal("Сервис распознавания штрихкодов недоступен", exception.Message);
+        }
+        finally
+        {
+            File.Delete(imagePath);
+        }
+    }
+
+    [Fact]
+    public async Task HttpBarcodeScannerClient_WhenStatusIsReady_ShouldReturnTrue()
+    {
+        var client = CreateBarcodeClient(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""
+                {
+                  "success": true,
+                  "status": "Ready",
+                  "deviceName": "Python Barcode Scanner"
+                }
+                """)
+        });
+
+        Assert.True(await client.CheckConnectionAsync());
+    }
+
     private static ReceiptPrintModel CreateReceiptForPrint()
     {
         return new ReceiptPrintModel
@@ -195,6 +371,32 @@ public sealed class CashDeskDesktopClientTests
                 }
             ]
         };
+    }
+
+    private static HttpScaleClient CreateScaleClient(string json)
+    {
+        var httpClient = new HttpClient(new TestHttpMessageHandler(_ =>
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(json)
+            }));
+
+        return new HttpScaleClient(new ScaleOptions { BaseUrl = "http://scale.test" }, httpClient);
+    }
+
+    private static HttpBarcodeScannerClient CreateBarcodeClient(Func<HttpRequestMessage, HttpResponseMessage> send)
+    {
+        var httpClient = new HttpClient(new TestHttpMessageHandler(send));
+        return new HttpBarcodeScannerClient(
+            new BarcodeScannerOptions { BaseUrl = "http://barcode.test", TimeoutSeconds = 10 },
+            httpClient);
+    }
+
+    private static string CreateTempImageStub()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"barcode-test-{Guid.NewGuid():N}.png");
+        File.WriteAllBytes(path, [1, 2, 3, 4]);
+        return path;
     }
 
     private sealed class TestReceiptPrinterService : IReceiptPrinterService
@@ -231,6 +433,23 @@ public sealed class CashDeskDesktopClientTests
         public Task CheckPrinterAsync(string? printerName, CancellationToken cancellationToken)
         {
             return Task.CompletedTask;
+        }
+    }
+
+    private sealed class TestHttpMessageHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, HttpResponseMessage> _send;
+
+        public TestHttpMessageHandler(Func<HttpRequestMessage, HttpResponseMessage> send)
+        {
+            _send = send;
+        }
+
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken)
+        {
+            return Task.FromResult(_send(request));
         }
     }
 }

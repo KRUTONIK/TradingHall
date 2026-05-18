@@ -10,6 +10,8 @@ public sealed class LocalReceiptPaymentEntity
     public decimal? ReceivedAmount { get; set; }
     public decimal? ChangeAmount { get; set; }
     public decimal? BurnedAmount { get; set; }
+    public string? ExternalProvider { get; set; }
+    public string? ExternalPaymentId { get; set; }
     public DateTime PaidAt { get; set; }
     public LocalReceiptEntity? Receipt { get; set; }
 }

@@ -1,6 +1,7 @@
 using CashDeskServer.Api.Clients;
 using CashDeskServer.Api.Infrastructure.Persistence;
 using CashDeskServer.Api.Models.Sync;
+using CashDeskServer.Api.Services.Acquiring;
 using CashDeskServer.Api.Services.Audit;
 using CashDeskServer.Api.Services.Fiscal;
 using CashDeskServer.Api.Services.Invoices;
@@ -37,6 +38,8 @@ builder.Services.AddScoped<ILocalCashDeskStorage, EfLocalCashDeskStorage>();
 builder.Services.AddScoped<ICashOperationLogger, CashOperationLogger>();
 builder.Services.AddScoped<IInvoiceService, InvoiceService>();
 builder.Services.AddScoped<ISyncQueueProcessor, SyncQueueProcessor>();
+builder.Services.Configure<StripeAcquiringOptions>(builder.Configuration.GetSection("Stripe"));
+builder.Services.AddScoped<IStripeAcquiringService, StripeAcquiringService>();
 builder.Services.Configure<RabbitMqOptions>(builder.Configuration.GetSection("RabbitMq"));
 builder.Services.AddScoped<IReceiptUpdateProcessor, ReceiptUpdateProcessor>();
 if (builder.Configuration.GetValue("Sync:Enabled", true))
@@ -82,6 +85,20 @@ app.MapGet("/health/ready", async (ErpClient erp, CancellationToken ct) =>
         erp = erpReady
     });
 });
+
+app.MapGet("/api/payments/stripe/success", (string? session_id) =>
+    Results.Ok(new
+    {
+        message = "Оплата Stripe завершена. Можно вернуться в кассу.",
+        sessionId = session_id
+    }));
+
+app.MapGet("/api/payments/stripe/cancel", (string? session_id) =>
+    Results.Ok(new
+    {
+        message = "Оплата Stripe отменена или не завершена. Вернитесь в кассу.",
+        sessionId = session_id
+    }));
 
 app.MapControllers();
 app.Run();
@@ -149,6 +166,7 @@ static async Task EnsureLocalSchemaAsync(CashDeskLocalDbContext db)
 
         await EnsureLocalInvoicesTableAsync(db);
         await EnsureLocalReceiptPaymentsTableAsync(db);
+        await EnsureExternalPaymentsTableAsync(db);
         await EnsureLocalEmailReceiptLogsTableAsync(db);
         await EnsureCashOperationLogsTableAsync(db);
         await EnsureProcessedReceiptEventsTableAsync(db);
@@ -242,6 +260,56 @@ static async Task EnsureLocalReceiptPaymentsTableAsync(CashDeskLocalDbContext db
         columns,
         "BurnedAmount",
         "ALTER TABLE local_receipt_payments ADD COLUMN BurnedAmount TEXT NULL");
+    await AddColumnIfMissingAsync(
+        db,
+        columns,
+        "ExternalProvider",
+        "ALTER TABLE local_receipt_payments ADD COLUMN ExternalProvider TEXT NULL");
+    await AddColumnIfMissingAsync(
+        db,
+        columns,
+        "ExternalPaymentId",
+        "ALTER TABLE local_receipt_payments ADD COLUMN ExternalPaymentId TEXT NULL");
+}
+
+static async Task EnsureExternalPaymentsTableAsync(CashDeskLocalDbContext db)
+{
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE TABLE IF NOT EXISTS external_payments (
+            Id INTEGER NOT NULL CONSTRAINT PK_external_payments PRIMARY KEY AUTOINCREMENT,
+            LocalReceiptId TEXT NOT NULL,
+            Provider TEXT NOT NULL,
+            ProviderPaymentId TEXT NOT NULL,
+            ProviderPaymentIntentId TEXT NULL,
+            Status TEXT NOT NULL,
+            Amount TEXT NOT NULL,
+            Currency TEXT NOT NULL,
+            ConfirmationUrl TEXT NULL,
+            CreatedAt TEXT NOT NULL,
+            UpdatedAt TEXT NOT NULL,
+            PaidAt TEXT NULL,
+            LastError TEXT NULL,
+            CONSTRAINT FK_external_payments_local_receipts_LocalReceiptId
+                FOREIGN KEY (LocalReceiptId) REFERENCES local_receipts (LocalReceiptId) ON DELETE CASCADE
+        );
+        """);
+
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE INDEX IF NOT EXISTS IX_external_payments_LocalReceiptId
+        ON external_payments (LocalReceiptId);
+        """);
+
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE UNIQUE INDEX IF NOT EXISTS IX_external_payments_ProviderPaymentId
+        ON external_payments (ProviderPaymentId);
+        """);
+
+    var columns = await GetTableColumnsAsync(db, "external_payments");
+    await AddColumnIfMissingAsync(
+        db,
+        columns,
+        "ProviderPaymentIntentId",
+        "ALTER TABLE external_payments ADD COLUMN ProviderPaymentIntentId TEXT NULL");
 }
 
 static async Task EnsureLocalInvoicesTableAsync(CashDeskLocalDbContext db)

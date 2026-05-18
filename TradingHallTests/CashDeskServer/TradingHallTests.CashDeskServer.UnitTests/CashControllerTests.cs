@@ -56,6 +56,57 @@ public sealed class CashControllerTests
     }
 
     [Fact]
+    public async Task GetProductByBarcode_WhenProductExists_ShouldReturnProductFromErp()
+    {
+        using var scope = new LocalDbTestScope();
+        await using var db = scope.CreateDbContext();
+        var session = CreateLoggedSession();
+        string? requestedPath = null;
+        var controller = CreateController(
+            scope.CreateStorage(db),
+            session,
+            (request, _) =>
+            {
+                requestedPath = request.RequestUri?.AbsolutePath;
+                return Task.FromResult(StubHttpMessageHandler.Json(
+                    HttpStatusCode.OK,
+                    """
+                    {
+                      "id": 1,
+                      "name": "Молоко",
+                      "price": 95,
+                      "barcode": "100000000001"
+                    }
+                    """));
+            });
+
+        var result = await controller.GetProductByBarcode("100000000001", CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        var product = Assert.IsType<ErpProductDto>(ok.Value);
+        Assert.Equal(1, product.Id);
+        Assert.Equal("100000000001", product.Barcode);
+        Assert.Equal("/api/products/by-barcode/100000000001", requestedPath);
+    }
+
+    [Fact]
+    public async Task GetProductByBarcode_WhenProductDoesNotExist_ShouldReturnNotFound()
+    {
+        using var scope = new LocalDbTestScope();
+        await using var db = scope.CreateDbContext();
+        var controller = CreateController(
+            scope.CreateStorage(db),
+            CreateLoggedSession(),
+            (_, _) => Task.FromResult(StubHttpMessageHandler.Json(
+                HttpStatusCode.NotFound,
+                """{"error":"Товар со штрихкодом 999 не найден"}""")));
+
+        var result = await controller.GetProductByBarcode("999", CancellationToken.None);
+
+        Assert.IsType<NotFoundObjectResult>(result);
+    }
+
+    [Fact]
     public async Task ErpClient_ping_should_return_false_on_transport_error()
     {
         var handler = new StubHttpMessageHandler((_, _) => throw new HttpRequestException("down"));
@@ -68,15 +119,23 @@ public sealed class CashControllerTests
 
     private static CashController CreateController(
         CashDeskServer.Api.Infrastructure.Persistence.ILocalCashDeskStorage storage,
-        CashDeskSessionState session)
+        CashDeskSessionState session,
+        Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>>? handler = null)
     {
-        var erp = new ErpClient(new HttpClient(new StubHttpMessageHandler((_, _) =>
-            Task.FromResult(StubHttpMessageHandler.Json(HttpStatusCode.OK, "{}"))))
+        var erp = new ErpClient(new HttpClient(new StubHttpMessageHandler(handler ?? ((_, _) =>
+            Task.FromResult(StubHttpMessageHandler.Json(HttpStatusCode.OK, "{}")))))
         {
             BaseAddress = new Uri("http://localhost:8081")
         });
         var provider = new WorkstationCodeProvider(new ConfigurationBuilder().Build());
 
         return new CashController(erp, session, storage, provider);
+    }
+
+    private static CashDeskSessionState CreateLoggedSession()
+    {
+        var session = new CashDeskSessionState();
+        session.SetCashier("token-test", "cashier", "Кассир");
+        return session;
     }
 }

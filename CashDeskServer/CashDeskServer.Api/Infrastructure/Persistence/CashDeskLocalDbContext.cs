@@ -14,6 +14,7 @@ public sealed class CashDeskLocalDbContext : DbContext
     public DbSet<LocalReceiptEntity> LocalReceipts => Set<LocalReceiptEntity>();
     public DbSet<LocalReceiptItemEntity> LocalReceiptItems => Set<LocalReceiptItemEntity>();
     public DbSet<LocalReceiptPaymentEntity> LocalReceiptPayments => Set<LocalReceiptPaymentEntity>();
+    public DbSet<ExternalPaymentEntity> ExternalPayments => Set<ExternalPaymentEntity>();
     public DbSet<LocalInvoiceEntity> LocalInvoices => Set<LocalInvoiceEntity>();
     public DbSet<LocalEmailReceiptLogEntity> LocalEmailReceiptLogs => Set<LocalEmailReceiptLogEntity>();
     public DbSet<SyncQueueItemEntity> SyncQueue => Set<SyncQueueItemEntity>();
@@ -67,6 +68,11 @@ public sealed class CashDeskLocalDbContext : DbContext
                 .HasForeignKey(x => x.LocalReceiptId)
                 .HasPrincipalKey(x => x.LocalReceiptId)
                 .OnDelete(DeleteBehavior.Cascade);
+            entity.HasMany(x => x.ExternalPayments)
+                .WithOne(x => x.Receipt)
+                .HasForeignKey(x => x.LocalReceiptId)
+                .HasPrincipalKey(x => x.LocalReceiptId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<LocalReceiptItemEntity>(entity =>
@@ -91,6 +97,25 @@ public sealed class CashDeskLocalDbContext : DbContext
             entity.Property(x => x.ReceivedAmount).HasPrecision(10, 2);
             entity.Property(x => x.ChangeAmount).HasPrecision(10, 2);
             entity.Property(x => x.BurnedAmount).HasPrecision(10, 2);
+            entity.Property(x => x.ExternalProvider).HasMaxLength(50);
+            entity.Property(x => x.ExternalPaymentId).HasMaxLength(100);
+        });
+
+        modelBuilder.Entity<ExternalPaymentEntity>(entity =>
+        {
+            entity.ToTable("external_payments");
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => x.LocalReceiptId);
+            entity.HasIndex(x => x.ProviderPaymentId).IsUnique();
+            entity.Property(x => x.LocalReceiptId).HasMaxLength(64).IsRequired();
+            entity.Property(x => x.Provider).HasMaxLength(50).IsRequired();
+            entity.Property(x => x.ProviderPaymentId).HasMaxLength(100).IsRequired();
+            entity.Property(x => x.ProviderPaymentIntentId).HasMaxLength(100);
+            entity.Property(x => x.Status).HasMaxLength(32).IsRequired();
+            entity.Property(x => x.Amount).HasPrecision(10, 2);
+            entity.Property(x => x.Currency).HasMaxLength(3).IsRequired();
+            entity.Property(x => x.ConfirmationUrl).HasMaxLength(1000);
+            entity.Property(x => x.LastError).HasMaxLength(1000);
         });
 
         modelBuilder.Entity<LocalInvoiceEntity>(entity =>

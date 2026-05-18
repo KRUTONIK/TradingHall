@@ -671,6 +671,8 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
                 x.ReceivedAmount,
                 x.ChangeAmount,
                 x.BurnedAmount,
+                x.ExternalProvider,
+                x.ExternalPaymentId,
                 x.PaidAt))
             .ToListAsync(cancellationToken);
     }
@@ -692,6 +694,31 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
         decimal? receivedAmount,
         decimal? changeAmount,
         decimal? burnedAmount,
+        CancellationToken cancellationToken)
+    {
+        return await UpdateReceiptPaymentAsync(
+            localReceiptId,
+            paymentType,
+            amount,
+            certificateCode,
+            receivedAmount,
+            changeAmount,
+            burnedAmount,
+            null,
+            null,
+            cancellationToken);
+    }
+
+    public async Task<LocalReceipt> UpdateReceiptPaymentAsync(
+        string localReceiptId,
+        string paymentType,
+        decimal amount,
+        string? certificateCode,
+        decimal? receivedAmount,
+        decimal? changeAmount,
+        decimal? burnedAmount,
+        string? externalProvider,
+        string? externalPaymentId,
         CancellationToken cancellationToken)
     {
         var receipt = await GetRequiredReceiptEntityAsync(localReceiptId, cancellationToken);
@@ -726,6 +753,8 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
             ReceivedAmount = receivedAmount,
             ChangeAmount = changeAmount,
             BurnedAmount = burnedAmount,
+            ExternalProvider = string.IsNullOrWhiteSpace(externalProvider) ? null : externalProvider.Trim(),
+            ExternalPaymentId = string.IsNullOrWhiteSpace(externalPaymentId) ? null : externalPaymentId.Trim(),
             PaidAt = DateTime.UtcNow
         });
 
@@ -743,6 +772,99 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
         receipt.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(cancellationToken);
         return (await GetReceiptAsync(localReceiptId, null, cancellationToken))!;
+    }
+
+    public async Task<ExternalPaymentDto> AddExternalPaymentAsync(
+        string localReceiptId,
+        string provider,
+        string providerPaymentId,
+        string? providerPaymentIntentId,
+        string status,
+        decimal amount,
+        string currency,
+        string? confirmationUrl,
+        string? lastError,
+        CancellationToken cancellationToken)
+    {
+        var receiptExists = await _db.LocalReceipts
+            .AnyAsync(x => x.LocalReceiptId == localReceiptId, cancellationToken);
+        if (!receiptExists)
+        {
+            throw new InvalidOperationException("Чек не найден");
+        }
+
+        var existing = await _db.ExternalPayments
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.ProviderPaymentId == providerPaymentId, cancellationToken);
+        if (existing is not null)
+        {
+            return ToExternalPayment(existing);
+        }
+
+        var now = DateTime.UtcNow;
+        var payment = new ExternalPaymentEntity
+        {
+            LocalReceiptId = localReceiptId,
+            Provider = provider,
+            ProviderPaymentId = providerPaymentId,
+            ProviderPaymentIntentId = providerPaymentIntentId,
+            Status = status,
+            Amount = amount,
+            Currency = currency,
+            ConfirmationUrl = confirmationUrl,
+            CreatedAt = now,
+            UpdatedAt = now,
+            LastError = lastError
+        };
+
+        _db.ExternalPayments.Add(payment);
+        await _db.SaveChangesAsync(cancellationToken);
+        return ToExternalPayment(payment);
+    }
+
+    public async Task<ExternalPaymentDto?> GetExternalPaymentAsync(
+        string paymentId,
+        CancellationToken cancellationToken)
+    {
+        var query = _db.ExternalPayments.AsNoTracking();
+        ExternalPaymentEntity? payment = null;
+        if (int.TryParse(paymentId, out var id))
+        {
+            payment = await query.FirstOrDefaultAsync(x => x.Id == id, cancellationToken);
+        }
+
+        payment ??= await query.FirstOrDefaultAsync(
+            x => x.ProviderPaymentId == paymentId,
+            cancellationToken);
+
+        return payment is null ? null : ToExternalPayment(payment);
+    }
+
+    public async Task<ExternalPaymentDto> UpdateExternalPaymentStatusAsync(
+        string providerPaymentId,
+        string? providerPaymentIntentId,
+        string status,
+        DateTime? paidAt,
+        string? lastError,
+        CancellationToken cancellationToken)
+    {
+        var payment = await _db.ExternalPayments
+            .FirstOrDefaultAsync(x => x.ProviderPaymentId == providerPaymentId, cancellationToken);
+        if (payment is null)
+        {
+            throw new InvalidOperationException("Платёж не найден");
+        }
+
+        payment.Status = status;
+        payment.ProviderPaymentIntentId = string.IsNullOrWhiteSpace(providerPaymentIntentId)
+            ? payment.ProviderPaymentIntentId
+            : providerPaymentIntentId.Trim();
+        payment.PaidAt = paidAt ?? payment.PaidAt;
+        payment.LastError = lastError;
+        payment.UpdatedAt = DateTime.UtcNow;
+
+        await _db.SaveChangesAsync(cancellationToken);
+        return ToExternalPayment(payment);
     }
 
     public async Task<LocalReceipt> CancelReceiptAsync(string localReceiptId, CancellationToken cancellationToken)
@@ -1514,7 +1636,27 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
             entity.ReceivedAmount,
             entity.ChangeAmount,
             entity.BurnedAmount,
+            entity.ExternalProvider,
+            entity.ExternalPaymentId,
             entity.PaidAt);
+    }
+
+    private static ExternalPaymentDto ToExternalPayment(ExternalPaymentEntity entity)
+    {
+        return new ExternalPaymentDto(
+            entity.Id,
+            entity.LocalReceiptId,
+            entity.Provider,
+            entity.ProviderPaymentId,
+            entity.ProviderPaymentIntentId,
+            entity.Status,
+            entity.Amount,
+            entity.Currency,
+            entity.ConfirmationUrl,
+            entity.CreatedAt,
+            entity.UpdatedAt,
+            entity.PaidAt,
+            entity.LastError);
     }
 
     private static InvoiceDto ToInvoice(LocalInvoiceEntity entity)

@@ -18,6 +18,7 @@ public sealed class ErpDbSeeder
     public async Task SeedAsync(CancellationToken cancellationToken = default)
     {
         await _dbContext.Database.EnsureCreatedAsync(cancellationToken);
+        await EnsureProductsBarcodeColumnAsync(cancellationToken);
         await EnsureGiftCertificatesTableAsync(cancellationToken);
 
         if (!await _dbContext.Cashiers.AnyAsync(cancellationToken))
@@ -50,11 +51,13 @@ public sealed class ErpDbSeeder
             await _dbContext.SaveChangesAsync(cancellationToken);
 
             _dbContext.Products.AddRange(
-                new Product { Name = "Молоко 3.2%", CategoryId = dairy.Id, Price = 95m, CreatedAt = DateTime.UtcNow },
-                new Product { Name = "Сыр", CategoryId = dairy.Id, Price = 320m, CreatedAt = DateTime.UtcNow },
-                new Product { Name = "Хлеб", CategoryId = bakery.Id, Price = 55m, CreatedAt = DateTime.UtcNow },
-                new Product { Name = "Круассан", CategoryId = bakery.Id, Price = 120m, CreatedAt = DateTime.UtcNow });
+                new Product { Name = "Молоко 3.2%", Barcode = "100000000001", CategoryId = dairy.Id, Price = 95m, CreatedAt = DateTime.UtcNow },
+                new Product { Name = "Сыр", Barcode = "100000000003", CategoryId = dairy.Id, Price = 320m, CreatedAt = DateTime.UtcNow },
+                new Product { Name = "Хлеб", Barcode = "100000000002", CategoryId = bakery.Id, Price = 55m, CreatedAt = DateTime.UtcNow },
+                new Product { Name = "Круассан", Barcode = "100000000004", CategoryId = bakery.Id, Price = 120m, CreatedAt = DateTime.UtcNow });
         }
+
+        await EnsureSeedProductBarcodesAsync(cancellationToken);
 
         if (!await _dbContext.GiftCertificates.AnyAsync(cancellationToken))
         {
@@ -65,6 +68,48 @@ public sealed class ErpDbSeeder
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task EnsureProductsBarcodeColumnAsync(CancellationToken cancellationToken)
+    {
+        var providerName = _dbContext.Database.ProviderName ?? string.Empty;
+        if (!_dbContext.Database.IsRelational()
+            || !providerName.Contains("Npgsql", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        await _dbContext.Database.ExecuteSqlRawAsync(
+            """
+            ALTER TABLE products
+            ADD COLUMN IF NOT EXISTS "Barcode" character varying(100) NULL;
+            """,
+            cancellationToken);
+
+        await _dbContext.Database.ExecuteSqlRawAsync(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_products_Barcode"
+            ON products ("Barcode");
+            """,
+            cancellationToken);
+    }
+
+    private async Task EnsureSeedProductBarcodesAsync(CancellationToken cancellationToken)
+    {
+        var products = await _dbContext.Products.ToListAsync(cancellationToken);
+        SetBarcode(products, "Молоко 3.2%", "100000000001");
+        SetBarcode(products, "Хлеб", "100000000002");
+        SetBarcode(products, "Сыр", "100000000003");
+        SetBarcode(products, "Круассан", "100000000004");
+    }
+
+    private static void SetBarcode(List<Product> products, string name, string barcode)
+    {
+        var product = products.FirstOrDefault(x => x.Name == name);
+        if (product is not null && string.IsNullOrWhiteSpace(product.Barcode))
+        {
+            product.Barcode = barcode;
+        }
     }
 
     private async Task EnsureGiftCertificatesTableAsync(CancellationToken cancellationToken)
