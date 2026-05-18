@@ -24,7 +24,7 @@ internal static class Program
         var tokenStore = new FileTokenStore();
         var auth = new AuthenticationService(new AuthApiClient(loyaltyHttp), session, tokenStore, validator);
         var roleAccess = new RoleAccessService();
-        var terminalAdapter = new BufferedTerminalDisplayAdapter();
+        var terminalAdapter = new BufferedTerminalDisplayAdapter(options);
         var printer = new ReceiptPrinterAdapter(options);
         var customerService = new CustomerCardService(new CustomersApiClient(loyaltyHttp), new OffersApiClient(loyaltyHttp), session, validator);
         var purchaseService = new PurchaseWorkflowService(new SalesApiClient(loyaltyHttp), printer, options, session, validator);

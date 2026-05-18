@@ -45,6 +45,7 @@ public partial class MainForm
         _currentCustomer = null;
         textBoxPurchaseCustomerPhone.Clear();
         labelPurchaseCustomerInfo.Text = "Клиент для текущей покупки не выбран";
+        _deviceNotificationService.ClearTerminal();
         textBoxTerminal.Clear();
         textBoxDeviceCode.Text = e.Purchase.WorkstationCode;
         textBoxWorkstation.Text = e.Purchase.WorkstationCode;
@@ -174,7 +175,15 @@ public partial class MainForm
         dataGridViewReceiptItems.DataSource = new List<ReceiptItemRow>();
         textBoxCouponCode.Clear();
         numericRequestedBonuses.Value = 0;
-        textBoxTerminal.Text = terminalMessage ?? string.Empty;
+        if (terminalMessage is null)
+        {
+            _deviceNotificationService.ClearTerminal();
+            textBoxTerminal.Text = string.Empty;
+        }
+        else
+        {
+            textBoxTerminal.Text = terminalMessage;
+        }
         textBoxOperationResult.Text = message;
         ApplyWorkflowState();
     }
