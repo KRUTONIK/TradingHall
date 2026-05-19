@@ -1,25 +1,29 @@
+using System.Text.RegularExpressions;
+
 namespace CashDeskDesktop.App.Forms;
 
 public sealed class SendEmailReceiptForm : Form
 {
-    private readonly TextBox _emailBox = new();
-    private readonly CheckBox _includeInvoiceBox = new();
+    private static readonly Regex EmailRegex = new(
+        @"^[^@\s]+@[^@\s]+\.[^@\s]+$",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
-    public SendEmailReceiptForm()
+    private readonly TextBox _emailBox = new();
+
+    public SendEmailReceiptForm(string title)
     {
-        Text = "Отправка чека на email";
+        Text = title;
         StartPosition = FormStartPosition.CenterParent;
         FormBorderStyle = FormBorderStyle.FixedDialog;
         MaximizeBox = false;
         MinimizeBox = false;
         Width = 420;
-        Height = 210;
+        Height = 170;
 
         BuildLayout();
     }
 
     public string CustomerEmail => _emailBox.Text.Trim();
-    public bool IncludeInvoice => _includeInvoiceBox.Checked;
 
     private void BuildLayout()
     {
@@ -29,17 +33,18 @@ public sealed class SendEmailReceiptForm : Form
         _emailBox.Width = 210;
         _emailBox.PlaceholderText = "buyer@test.ru";
 
-        _includeInvoiceBox.Text = "Приложить товарную накладную";
-        _includeInvoiceBox.Left = 170;
-        _includeInvoiceBox.Top = 65;
-        _includeInvoiceBox.Width = 230;
-
-        var sendButton = new Button { Text = "Отправить", Left = 170, Top = 110, Width = 110, Height = 34 };
+        var sendButton = new Button { Text = "Отправить", Left = 170, Top = 70, Width = 110, Height = 34 };
         sendButton.Click += (_, _) =>
         {
             if (string.IsNullOrWhiteSpace(_emailBox.Text))
             {
-                MessageBox.Show("Email покупателя не указан", "Email", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show("Введите email покупателя", "Email", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            if (!EmailRegex.IsMatch(_emailBox.Text.Trim()))
+            {
+                MessageBox.Show("Некорректный email", "Email", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
@@ -47,13 +52,12 @@ public sealed class SendEmailReceiptForm : Form
             Close();
         };
 
-        var cancelButton = new Button { Text = "Отмена", Left = 290, Top = 110, Width = 90, Height = 34 };
+        var cancelButton = new Button { Text = "Отмена", Left = 290, Top = 70, Width = 90, Height = 34 };
         cancelButton.Click += (_, _) => Close();
 
         Controls.AddRange([
             emailLabel,
             _emailBox,
-            _includeInvoiceBox,
             sendButton,
             cancelButton
         ]);

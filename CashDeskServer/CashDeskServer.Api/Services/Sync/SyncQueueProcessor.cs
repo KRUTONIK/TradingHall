@@ -6,6 +6,7 @@ using CashDeskServer.Api.Models.Sync;
 using CashDeskServer.Api.Services.Audit;
 using CashDeskServer.Api.State;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 
 namespace CashDeskServer.Api.Services.Sync;
@@ -20,6 +21,7 @@ public sealed class SyncQueueProcessor : ISyncQueueProcessor
     private readonly CashDeskSessionState _sessionState;
     private readonly SyncOptions _options;
     private readonly ICashOperationLogger _operationLogger;
+    private readonly string _internalSharedKey;
 
     public SyncQueueProcessor(
         CashDeskLocalDbContext db,
@@ -27,7 +29,8 @@ public sealed class SyncQueueProcessor : ISyncQueueProcessor
         ErpClient erpClient,
         CashDeskSessionState sessionState,
         IOptions<SyncOptions> options,
-        ICashOperationLogger? operationLogger = null)
+        ICashOperationLogger? operationLogger = null,
+        IConfiguration? configuration = null)
     {
         _db = db;
         _storage = storage;
@@ -35,6 +38,9 @@ public sealed class SyncQueueProcessor : ISyncQueueProcessor
         _sessionState = sessionState;
         _options = options.Value;
         _operationLogger = operationLogger ?? NoopCashOperationLogger.Instance;
+        _internalSharedKey = configuration?["InternalApi:SharedKey"]
+            ?? configuration?["Erp:InternalSharedKey"]
+            ?? "internal-shared-key";
     }
 
     public async Task<SyncProcessResult> ProcessPendingAsync(CancellationToken cancellationToken)
@@ -114,6 +120,7 @@ public sealed class SyncQueueProcessor : ISyncQueueProcessor
             item.CompletedAt = DateTime.UtcNow;
             await _storage.MarkSyncQueueItemCompletedAsync(item.Id, cancellationToken);
             await _db.SaveChangesAsync(cancellationToken);
+
             var receipt = await _storage.GetReceiptAsync(item.LocalReceiptId, null, cancellationToken);
             await _operationLogger.LogAsync(
                 "SyncCompleted",
@@ -137,6 +144,7 @@ public sealed class SyncQueueProcessor : ISyncQueueProcessor
             item.Status = item.TryCount >= _options.MaxTryCount ? "Failed" : "Pending";
             await UpdateReceiptAfterErrorAsync(item.LocalReceiptId, item.Status, item.TryCount, errorMessage, cancellationToken);
             await _db.SaveChangesAsync(cancellationToken);
+
             var receipt = await _storage.GetReceiptAsync(item.LocalReceiptId, null, cancellationToken);
             await _operationLogger.LogAsync(
                 "SyncFailed",
@@ -154,7 +162,7 @@ public sealed class SyncQueueProcessor : ISyncQueueProcessor
         Infrastructure.Persistence.Entities.SyncQueueItemEntity item,
         CancellationToken cancellationToken)
     {
-        if (string.IsNullOrWhiteSpace(_sessionState.CashierToken))
+        if (item.OperationType != "SubmitOfflineReceipt" && string.IsNullOrWhiteSpace(_sessionState.CashierToken))
         {
             throw new InvalidOperationException("Сначала войдите под кассиром");
         }
@@ -164,7 +172,7 @@ public sealed class SyncQueueProcessor : ISyncQueueProcessor
             var payload = JsonSerializer.Deserialize<ErpReceiptWorkflowRequest>(item.PayloadJson, JsonOptions)
                 ?? throw new InvalidOperationException("Данные синхронизации повреждены");
 
-            var result = await _erpClient.ConfirmAsync(payload, _sessionState.CashierToken, cancellationToken);
+            var result = await _erpClient.ConfirmAsync(payload, _sessionState.CashierToken!, cancellationToken);
             if (!string.Equals(result.Status, "Confirmed", StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidOperationException("ERP не подтвердила покупку");
@@ -179,13 +187,28 @@ public sealed class SyncQueueProcessor : ISyncQueueProcessor
             var payload = JsonSerializer.Deserialize<ErpRollbackReceiptRequest>(item.PayloadJson, JsonOptions)
                 ?? throw new InvalidOperationException("Данные синхронизации повреждены");
 
-            var result = await _erpClient.RollbackAsync(payload, _sessionState.CashierToken, cancellationToken);
+            var result = await _erpClient.RollbackAsync(payload, _sessionState.CashierToken!, cancellationToken);
             if (!string.Equals(result.Status, "RolledBack", StringComparison.OrdinalIgnoreCase))
             {
                 throw new InvalidOperationException("ERP не выполнила откат");
             }
 
             await _storage.MarkReceiptRolledBackAsync(item.LocalReceiptId, cancellationToken);
+            return;
+        }
+
+        if (item.OperationType == "SubmitOfflineReceipt")
+        {
+            var payload = JsonSerializer.Deserialize<ErpImportOfflineReceiptRequest>(item.PayloadJson, JsonOptions)
+                ?? throw new InvalidOperationException("Данные синхронизации повреждены");
+
+            var result = await _erpClient.ImportOfflineReceiptAsync(payload, _internalSharedKey, cancellationToken);
+            if (!string.Equals(result.Status, "Confirmed", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new InvalidOperationException("ERP не приняла offline-чек");
+            }
+
+            await _storage.MarkOfflineReceiptImportedAsync(item.LocalReceiptId, result.ReceiptId, cancellationToken);
             return;
         }
 
@@ -223,7 +246,6 @@ public sealed class SyncQueueProcessor : ISyncQueueProcessor
             return;
         }
 
-        receipt.Status = queueStatus == "Failed" ? "SyncFailed" : "SyncPending";
         receipt.SyncStatus = queueStatus == "Failed" ? "Failed" : "Pending";
         receipt.SyncTryCount = tryCount;
         receipt.LastSyncError = errorMessage;

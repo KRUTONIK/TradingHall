@@ -5,8 +5,10 @@ using CashDeskDesktop.App.Models;
 using CashDeskDesktop.App.Services.Barcode;
 using CashDeskDesktop.App.Services.Printing;
 using CashDeskDesktop.App.Services.Scale;
+using System.Reflection;
 using System.Drawing.Printing;
 using System.Net;
+using System.Net.Http.Json;
 using Xunit;
 
 namespace TradingHallTests.CashDeskDesktopTests.UnitTests;
@@ -347,6 +349,103 @@ public sealed class CashDeskDesktopClientTests
         Assert.True(await client.CheckConnectionAsync());
     }
 
+    [Fact]
+    public void MainForm_ShouldNotContainUpdateQuantityButton_AndReceiptGridShouldBeReadOnly()
+    {
+        using var form = new MainForm(
+            new CashDeskApiClient(new HttpClient(new TestHttpMessageHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new { })
+            }))
+            {
+                BaseAddress = new Uri("http://localhost")
+            }),
+            new LoginResponse { Role = "Cashier", DisplayName = "Тестовый кассир" },
+            new ClientConfig(),
+            new FakeScaleClient(),
+            new FakeBarcodeScannerClient(),
+            new TestReceiptPrinterService(),
+            new PrinterSettingsStore(),
+            new PrinterSettingsOptions());
+
+        Assert.DoesNotContain(FindControls<Button>(form), button => button.Text.Contains("Изменить", StringComparison.OrdinalIgnoreCase));
+
+        var gridField = typeof(MainForm).GetField("_receiptItemsGrid", BindingFlags.Instance | BindingFlags.NonPublic);
+        var grid = Assert.IsType<DataGridView>(gridField!.GetValue(form));
+        Assert.True(grid.ReadOnly);
+        Assert.Equal(DataGridViewEditMode.EditProgrammatically, grid.EditMode);
+    }
+
+    [Fact]
+    public async Task ReceiptApiClient_SendEmailAsync_ShouldCallReceiptPdfEndpoint()
+    {
+        HttpRequestMessage? capturedRequest = null;
+        using var httpClient = new HttpClient(new TestHttpMessageHandler(request =>
+        {
+            capturedRequest = request;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new SendEmailReceiptResponse
+                {
+                    Status = "Sent",
+                    Message = "Документ отправлен на email",
+                    AttachmentName = "receipt_local-1.pdf",
+                    EmailResult = new SendReceiptEmailResponse
+                    {
+                        Status = "Sent",
+                        CustomerEmail = "buyer@test.ru",
+                        AttachmentName = "receipt_local-1.pdf",
+                        DocumentType = "Receipt"
+                    }
+                })
+            };
+        }))
+        {
+            BaseAddress = new Uri("http://localhost")
+        };
+        using var api = new CashDeskApiClient(httpClient);
+
+        var response = await api.Receipt.SendEmailAsync("local-1", "buyer@test.ru");
+
+        Assert.Equal("Sent", response.Status);
+        Assert.Equal("/api/receipts/local-1/send-email", capturedRequest!.RequestUri!.AbsolutePath);
+    }
+
+    [Fact]
+    public async Task ReceiptApiClient_SendInvoiceEmailAsync_ShouldCallInvoicePdfEndpoint()
+    {
+        HttpRequestMessage? capturedRequest = null;
+        using var httpClient = new HttpClient(new TestHttpMessageHandler(request =>
+        {
+            capturedRequest = request;
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new SendEmailReceiptResponse
+                {
+                    Status = "Sent",
+                    Message = "Документ отправлен на email",
+                    AttachmentName = "invoice_local-1.pdf",
+                    EmailResult = new SendReceiptEmailResponse
+                    {
+                        Status = "Sent",
+                        CustomerEmail = "buyer@test.ru",
+                        AttachmentName = "invoice_local-1.pdf",
+                        DocumentType = "Invoice"
+                    }
+                })
+            };
+        }))
+        {
+            BaseAddress = new Uri("http://localhost")
+        };
+        using var api = new CashDeskApiClient(httpClient);
+
+        var response = await api.Receipt.SendInvoiceEmailAsync("local-1", "buyer@test.ru");
+
+        Assert.Equal("Sent", response.Status);
+        Assert.Equal("/api/receipts/local-1/send-invoice-email", capturedRequest!.RequestUri!.AbsolutePath);
+    }
+
     private static ReceiptPrintModel CreateReceiptForPrint()
     {
         return new ReceiptPrintModel
@@ -436,6 +535,32 @@ public sealed class CashDeskDesktopClientTests
         }
     }
 
+    private sealed class FakeScaleClient : IScaleClient
+    {
+        public Task<ScaleWeightResult> GetWeightAsync(CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(new ScaleWeightResult { Success = true, Weight = 1m, Unit = "kg", DeviceName = "Scale" });
+        }
+
+        public Task<bool> CheckConnectionAsync(CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(true);
+        }
+    }
+
+    private sealed class FakeBarcodeScannerClient : IBarcodeScannerClient
+    {
+        public Task<BarcodeRecognizeResult> RecognizeFromImageAsync(string imagePath, CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(new BarcodeRecognizeResult { Success = true, Barcode = "4600000000010", Format = "CODE128" });
+        }
+
+        public Task<bool> CheckConnectionAsync(CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(true);
+        }
+    }
+
     private sealed class TestHttpMessageHandler : HttpMessageHandler
     {
         private readonly Func<HttpRequestMessage, HttpResponseMessage> _send;
@@ -450,6 +575,23 @@ public sealed class CashDeskDesktopClientTests
             CancellationToken cancellationToken)
         {
             return Task.FromResult(_send(request));
+        }
+    }
+
+    private static IEnumerable<TControl> FindControls<TControl>(Control root)
+        where TControl : Control
+    {
+        foreach (Control control in root.Controls)
+        {
+            if (control is TControl typed)
+            {
+                yield return typed;
+            }
+
+            foreach (var nested in FindControls<TControl>(control))
+            {
+                yield return nested;
+            }
         }
     }
 }

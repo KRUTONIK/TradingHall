@@ -1,7 +1,6 @@
-using System.Net;
-using System.Net.Http.Json;
 using CashDeskEmailService.Api.Models;
-using Microsoft.AspNetCore.Mvc.Testing;
+using CashDeskEmailService.Api.Services;
+using CashDeskEmailService.Api.Storage;
 using Xunit;
 
 namespace TradingHallTests.CashDeskEmailServiceTests.UnitTests;
@@ -9,143 +8,160 @@ namespace TradingHallTests.CashDeskEmailServiceTests.UnitTests;
 public sealed class CashDeskEmailServiceTests
 {
     [Fact]
-    public async Task SendReceipt_WhenEmailValid_ShouldReturnSent()
+    public async Task ReceiptPdfBuilder_WhenReceiptProvided_ShouldReturnBytes()
     {
-        await using var factory = new WebApplicationFactory<Program>();
-        using var client = factory.CreateClient();
+        var builder = new ReceiptPdfBuilder();
 
-        var response = await client.PostAsJsonAsync(
-            "/api/email-receipts/send",
-            CreateRequest());
+        var pdf = await builder.BuildReceiptPdfAsync(CreateReceiptModel(), CancellationToken.None);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var result = await response.Content.ReadFromJsonAsync<SendReceiptEmailResponse>();
-        Assert.NotNull(result);
-        Assert.Equal("Sent", result!.Status);
-        Assert.Equal("buyer@test.ru", result.CustomerEmail);
-        Assert.False(string.IsNullOrWhiteSpace(result.MessageId));
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task SendReceipt_WhenEmailEmpty_ShouldReturnBadRequest(string email)
-    {
-        await AssertBadRequestAsync(
-            CreateRequest(customerEmail: email),
-            "Email покупателя не указан");
+        Assert.NotEmpty(pdf);
     }
 
     [Fact]
-    public async Task SendReceipt_WhenEmailInvalid_ShouldReturnBadRequest()
+    public async Task InvoicePdfBuilder_WhenInvoiceProvided_ShouldReturnBytes()
     {
-        await AssertBadRequestAsync(
-            CreateRequest(customerEmail: "wrong-email"),
-            "Email покупателя указан неверно");
+        var builder = new InvoicePdfBuilder();
+
+        var pdf = await builder.BuildInvoicePdfAsync(CreateInvoiceModel(), CancellationToken.None);
+
+        Assert.NotEmpty(pdf);
     }
 
     [Fact]
-    public async Task SendReceipt_WhenReceiptTextEmpty_ShouldReturnBadRequest()
+    public async Task SendReceipt_WhenRequestIsValid_ShouldAttachReceiptPdf()
     {
-        await AssertBadRequestAsync(
-            CreateRequest(receiptText: ""),
-            "Текст чека не указан");
+        var sender = new CapturingEmailSender();
+        var service = CreateService(sender);
+
+        var response = await service.SendReceiptAsync(
+            new SendReceiptEmailRequest
+            {
+                CustomerEmail = "buyer@test.ru",
+                DocumentType = EmailDocumentTypes.Receipt,
+                Receipt = CreateReceiptModel()
+            },
+            CancellationToken.None);
+
+        Assert.Equal("Sent", response.Status);
+        Assert.StartsWith("receipt_", response.AttachmentName);
+        Assert.Equal(EmailDocumentTypes.Receipt, response.DocumentType);
+        Assert.NotNull(sender.LastMessage);
+        var attachment = Assert.Single(sender.LastMessage!.Attachments);
+        Assert.Equal("application/pdf", attachment.ContentType);
+        Assert.StartsWith("receipt_", attachment.FileName);
+        Assert.NotEmpty(attachment.ContentBytes);
     }
 
     [Fact]
-    public async Task SendReceipt_WhenTotalAmountZero_ShouldReturnBadRequest()
+    public async Task SendInvoice_WhenRequestIsValid_ShouldAttachInvoicePdf()
     {
-        await AssertBadRequestAsync(
-            CreateRequest(totalAmount: 0m),
-            "Сумма чека должна быть больше нуля");
+        var sender = new CapturingEmailSender();
+        var service = CreateService(sender);
+
+        var response = await service.SendReceiptAsync(
+            new SendReceiptEmailRequest
+            {
+                CustomerEmail = "buyer@test.ru",
+                DocumentType = EmailDocumentTypes.Invoice,
+                Invoice = CreateInvoiceModel()
+            },
+            CancellationToken.None);
+
+        Assert.Equal("Sent", response.Status);
+        Assert.StartsWith("invoice_", response.AttachmentName);
+        Assert.Equal(EmailDocumentTypes.Invoice, response.DocumentType);
+        Assert.NotNull(sender.LastMessage);
+        var attachment = Assert.Single(sender.LastMessage!.Attachments);
+        Assert.Equal("application/pdf", attachment.ContentType);
+        Assert.StartsWith("invoice_", attachment.FileName);
+        Assert.NotEmpty(attachment.ContentBytes);
     }
 
     [Fact]
-    public async Task SendReceipt_WhenFakeSenderFails_ShouldReturnFailed()
+    public async Task SendReceipt_WhenSenderFails_ShouldReturnFailed()
     {
-        await using var factory = new WebApplicationFactory<Program>();
-        using var client = factory.CreateClient();
+        var sender = new CapturingEmailSender(new EmailSendResult(false, "Не удалось отправить документ"));
+        var service = CreateService(sender);
 
-        var response = await client.PostAsJsonAsync(
-            "/api/email-receipts/send",
-            CreateRequest(customerEmail: "fail@test.ru"));
+        var response = await service.SendReceiptAsync(
+            new SendReceiptEmailRequest
+            {
+                CustomerEmail = "buyer@test.ru",
+                DocumentType = EmailDocumentTypes.Receipt,
+                Receipt = CreateReceiptModel()
+            },
+            CancellationToken.None);
 
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var result = await response.Content.ReadFromJsonAsync<SendReceiptEmailResponse>();
-        Assert.NotNull(result);
-        Assert.Equal("Failed", result!.Status);
-        Assert.Equal("Не получилось отправить письмо через заглушку", result.ErrorMessage);
+        Assert.Equal("Failed", response.Status);
+        Assert.Equal("Не удалось отправить документ", response.ErrorMessage);
     }
 
-    [Fact]
-    public async Task GetMessage_WhenExists_ShouldReturnMessage()
+    private static CashDeskEmailService.Api.Services.CashDeskEmailService CreateService(CapturingEmailSender sender)
     {
-        await using var factory = new WebApplicationFactory<Program>();
-        using var client = factory.CreateClient();
-
-        var sendResponse = await client.PostAsJsonAsync(
-            "/api/email-receipts/send",
-            CreateRequest());
-        var sent = await sendResponse.Content.ReadFromJsonAsync<SendReceiptEmailResponse>();
-
-        var response = await client.GetAsync($"/api/email-receipts/{sent!.MessageId}");
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var message = await response.Content.ReadFromJsonAsync<EmailReceiptMessage>();
-        Assert.Equal(sent.MessageId, message!.MessageId);
+        return new CashDeskEmailService.Api.Services.CashDeskEmailService(
+            sender,
+            new InMemoryEmailReceiptStorage(),
+            new ReceiptPdfBuilder(),
+            new InvoicePdfBuilder());
     }
 
-    [Fact]
-    public async Task GetMessage_WhenNotExists_ShouldReturnNotFound()
+    private static ReceiptEmailModel CreateReceiptModel()
     {
-        await using var factory = new WebApplicationFactory<Program>();
-        using var client = factory.CreateClient();
-
-        var response = await client.GetAsync("/api/email-receipts/missing");
-
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task GetMessages_WhenMessagesExist_ShouldReturnList()
-    {
-        await using var factory = new WebApplicationFactory<Program>();
-        using var client = factory.CreateClient();
-        await client.PostAsJsonAsync("/api/email-receipts/send", CreateRequest());
-
-        var response = await client.GetAsync("/api/email-receipts");
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var messages = await response.Content.ReadFromJsonAsync<IReadOnlyCollection<EmailReceiptMessage>>();
-        Assert.NotNull(messages);
-        Assert.NotEmpty(messages!);
-    }
-
-    private static async Task AssertBadRequestAsync(SendReceiptEmailRequest request, string expectedError)
-    {
-        await using var factory = new WebApplicationFactory<Program>();
-        using var client = factory.CreateClient();
-
-        var response = await client.PostAsJsonAsync("/api/email-receipts/send", request);
-        var body = await response.Content.ReadAsStringAsync();
-
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Contains(expectedError, body);
-    }
-
-    private static SendReceiptEmailRequest CreateRequest(
-        string customerEmail = "buyer@test.ru",
-        string receiptText = "КАССОВЫЙ ЧЕК",
-        decimal totalAmount = 100m)
-    {
-        return new SendReceiptEmailRequest
+        return new ReceiptEmailModel
         {
             LocalReceiptId = "local-1",
             ErpReceiptId = 1001,
-            CustomerEmail = customerEmail,
-            ReceiptText = receiptText,
-            TotalAmount = totalAmount,
-            CreatedAt = DateTime.UtcNow
+            CreatedAt = new DateTime(2026, 5, 19, 12, 0, 0, DateTimeKind.Utc),
+            CashierName = "Тестовый кассир",
+            WorkstationCode = "WS-TEST-01",
+            InitialAmount = 150m,
+            DiscountAmount = 10m,
+            TotalAmount = 140m,
+            PaidAmount = 140m,
+            Items =
+            [
+                new ReceiptEmailItem("Молоко", "4600000000010", 1, 2m, 70m, 140m)
+            ],
+            Payments =
+            [
+                new ReceiptEmailPayment("Cash", 140m, 200m, 60m, null, null, null)
+            ]
         };
+    }
+
+    private static InvoiceEmailModel CreateInvoiceModel()
+    {
+        return new InvoiceEmailModel
+        {
+            LocalReceiptId = "local-1",
+            InvoiceNumber = "INV-20260519-000001",
+            ErpReceiptId = 1001,
+            CreatedAt = new DateTime(2026, 5, 19, 12, 0, 0, DateTimeKind.Utc),
+            CashierName = "Тестовый кассир",
+            WorkstationCode = "WS-TEST-01",
+            TotalAmount = 140m,
+            Items =
+            [
+                new InvoiceEmailItem("Молоко", "4600000000010", 1, 2m, 70m, 140m)
+            ]
+        };
+    }
+
+    private sealed class CapturingEmailSender : IEmailSender
+    {
+        private readonly EmailSendResult _result;
+
+        public CapturingEmailSender(EmailSendResult? result = null)
+        {
+            _result = result ?? new EmailSendResult(true);
+        }
+
+        public EmailMessage? LastMessage { get; private set; }
+
+        public Task<EmailSendResult> SendAsync(EmailMessage message, CancellationToken cancellationToken)
+        {
+            LastMessage = message;
+            return Task.FromResult(_result);
+        }
     }
 }

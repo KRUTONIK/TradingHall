@@ -186,7 +186,8 @@ public sealed class StripeAcquiringService : IStripeAcquiringService
 
         return sessionStatus?.Trim().ToLowerInvariant() switch
         {
-            "expired" => "Canceled",
+            "expired" => "Expired",
+            "canceled" => "Canceled",
             "open" => "Pending",
             "complete" => "Pending",
             null or "" => "Pending",

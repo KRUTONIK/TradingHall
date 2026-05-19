@@ -41,6 +41,7 @@ public sealed class ErpDbContext : DbContext, IErpDbContext
         modelBuilder.Entity<Workstation>().HasIndex(x => x.WorkstationCode).IsUnique();
         modelBuilder.Entity<InboxMessage>().HasIndex(x => x.MessageId).IsUnique();
         modelBuilder.Entity<ReceiptWorkflowState>().HasKey(x => x.ReceiptId);
+        modelBuilder.Entity<Receipt>().HasIndex(x => x.SourceLocalReceiptId).IsUnique();
 
         modelBuilder.Entity<ReceiptItem>().HasKey(x => new { x.ReceiptId, x.ProductId });
         modelBuilder.Entity<Receipt>()
@@ -49,6 +50,8 @@ public sealed class ErpDbContext : DbContext, IErpDbContext
             .Property(x => x.FinalAmount).HasPrecision(10, 2);
         modelBuilder.Entity<Receipt>()
             .Property(x => x.RequestedBonuses).HasPrecision(10, 2);
+        modelBuilder.Entity<Receipt>()
+            .Property(x => x.SourceLocalReceiptId).HasMaxLength(100);
         modelBuilder.Entity<Product>()
             .Property(x => x.Price).HasPrecision(10, 2);
         modelBuilder.Entity<Product>()

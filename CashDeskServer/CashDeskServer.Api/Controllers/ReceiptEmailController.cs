@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.RegularExpressions;
 using CashDeskServer.Api.Clients;
 using CashDeskServer.Api.Infrastructure.Persistence;
@@ -20,6 +19,8 @@ public sealed class ReceiptEmailController : ControllerBase
 
     private static readonly HashSet<string> CompletedStatuses = new(StringComparer.OrdinalIgnoreCase)
     {
+        "Paid",
+        "CompletedOffline",
         "Confirmed",
         "Fiscalized",
         "Synced"
@@ -43,9 +44,27 @@ public sealed class ReceiptEmailController : ControllerBase
     }
 
     [HttpPost("{localReceiptId}/send-email")]
-    public async Task<IActionResult> SendEmail(
+    public Task<IActionResult> SendReceiptEmail(
         [FromRoute] string localReceiptId,
         [FromBody] SendEmailReceiptRequest request,
+        CancellationToken cancellationToken)
+    {
+        return SendDocumentAsync(localReceiptId, request, EmailDocumentTypes.Receipt, cancellationToken);
+    }
+
+    [HttpPost("{localReceiptId}/send-invoice-email")]
+    public Task<IActionResult> SendInvoiceEmail(
+        [FromRoute] string localReceiptId,
+        [FromBody] SendEmailReceiptRequest request,
+        CancellationToken cancellationToken)
+    {
+        return SendDocumentAsync(localReceiptId, request, EmailDocumentTypes.Invoice, cancellationToken);
+    }
+
+    private async Task<IActionResult> SendDocumentAsync(
+        string localReceiptId,
+        SendEmailReceiptRequest request,
+        string documentType,
         CancellationToken cancellationToken)
     {
         var validationError = ValidateRequest(request);
@@ -62,26 +81,12 @@ public sealed class ReceiptEmailController : ControllerBase
 
         if (!CompletedStatuses.Contains(receipt.Status))
         {
-            return BadRequest(new { error = "Электронный чек можно отправить только по завершённому чеку" });
+            return BadRequest(new { error = "Чек ещё не оплачен" });
         }
 
-        var invoiceText = request.IncludeInvoice
-            ? await GetInvoiceTextAsync(localReceiptId, cancellationToken)
-            : null;
-
-        var emailRequest = new SendReceiptEmailRequest
-        {
-            LocalReceiptId = receipt.LocalReceiptId,
-            ErpReceiptId = receipt.ErpReceiptId,
-            CustomerEmail = request.CustomerEmail.Trim(),
-            Subject = $"Электронный чек {receipt.ErpReceiptId}",
-            ReceiptText = BuildReceiptText(receipt),
-            InvoiceText = invoiceText,
-            CashierName = receipt.CashierName ?? receipt.CashierLogin,
-            WorkstationCode = receipt.WorkstationCode,
-            TotalAmount = receipt.FinalAmount,
-            CreatedAt = receipt.CreatedAt
-        };
+        var emailRequest = string.Equals(documentType, EmailDocumentTypes.Invoice, StringComparison.Ordinal)
+            ? await BuildInvoiceEmailRequestAsync(receipt, request.CustomerEmail.Trim(), cancellationToken)
+            : BuildReceiptEmailRequest(receipt, request.CustomerEmail.Trim());
 
         try
         {
@@ -90,44 +95,132 @@ public sealed class ReceiptEmailController : ControllerBase
 
             await _operationLogger.LogAsync(
                 "ReceiptPrinted",
-                "Электронный чек отправлен на email",
+                string.Equals(documentType, EmailDocumentTypes.Invoice, StringComparison.Ordinal)
+                    ? "Товарная накладная PDF отправлена на email"
+                    : "PDF-чек отправлен на email",
                 receipt.ShiftId,
                 receipt.LocalReceiptId,
-                new { emailResult.CustomerEmail, emailResult.Status, emailResult.MessageId },
+                new
+                {
+                    emailResult.CustomerEmail,
+                    emailResult.Status,
+                    emailResult.MessageId,
+                    emailResult.AttachmentName,
+                    emailResult.DocumentType
+                },
                 cancellationToken);
 
-            var message = emailResult.Status == "Sent"
-                ? "Электронный чек отправлен"
-                : "Не получилось отправить электронный чек";
-
-            return Ok(new SendEmailReceiptResponse(message, emailResult));
+            var isSent = string.Equals(emailResult.Status, "Sent", StringComparison.OrdinalIgnoreCase);
+            return Ok(new SendEmailReceiptResponse
+            {
+                Status = emailResult.Status,
+                Message = isSent ? "Документ отправлен на email" : "Не удалось отправить документ",
+                AttachmentName = emailResult.AttachmentName,
+                EmailResult = emailResult
+            });
         }
         catch (ExternalApiException ex)
         {
-            var failedResult = new SendReceiptEmailResponse
-            {
-                MessageId = string.Empty,
-                Status = "Failed",
-                CustomerEmail = request.CustomerEmail.Trim(),
-                CreatedAt = DateTime.UtcNow,
-                SentAt = null,
-                ErrorMessage = ex.Message
-            };
-
+            var failedResult = CreateFailedResult(emailRequest, ex.Message);
             await SaveEmailLogAsync(receipt.LocalReceiptId, failedResult, cancellationToken);
-            return StatusCode(StatusCodes.Status202Accepted, new
+
+            return StatusCode(StatusCodes.Status202Accepted, new SendEmailReceiptResponse
             {
-                message = "Сервис email сейчас недоступен, отправку можно повторить позже",
-                emailResult = failedResult
+                Status = failedResult.Status,
+                Message = "Не удалось отправить документ",
+                AttachmentName = failedResult.AttachmentName,
+                EmailResult = failedResult
             });
         }
     }
 
-    private async Task<string?> GetInvoiceTextAsync(string localReceiptId, CancellationToken cancellationToken)
+    private static SendReceiptEmailRequest BuildReceiptEmailRequest(LocalReceipt receipt, string customerEmail)
     {
-        var invoice = await _invoiceService.CreateInvoiceAsync(localReceiptId, cancellationToken);
-        var print = await _invoiceService.PrintInvoiceAsync(invoice.Invoice.InvoiceNumber, cancellationToken);
-        return print.InvoiceText;
+        return new SendReceiptEmailRequest
+        {
+            CustomerEmail = customerEmail,
+            DocumentType = EmailDocumentTypes.Receipt,
+            Receipt = new ReceiptEmailModel
+            {
+                LocalReceiptId = receipt.LocalReceiptId,
+                ErpReceiptId = receipt.ErpReceiptId > 0 ? receipt.ErpReceiptId : null,
+                CreatedAt = receipt.CreatedAt,
+                CashierName = receipt.CashierName ?? receipt.CashierLogin,
+                WorkstationCode = receipt.WorkstationCode,
+                InitialAmount = receipt.InitialAmount,
+                DiscountAmount = Math.Max(0m, receipt.InitialAmount - receipt.FinalAmount),
+                TotalAmount = receipt.FinalAmount,
+                PaidAmount = receipt.PaidAmount,
+                Items = receipt.Items.Select(item => new ReceiptEmailItem(
+                    item.ProductName,
+                    item.Barcode,
+                    item.ProductId,
+                    item.Quantity,
+                    item.Price,
+                    item.LineTotal)).ToList(),
+                Payments = receipt.Payments.Select(payment => new ReceiptEmailPayment(
+                    payment.PaymentType,
+                    payment.Amount,
+                    payment.ReceivedAmount,
+                    payment.ChangeAmount,
+                    payment.CertificateCode,
+                    payment.ExternalProvider,
+                    payment.ExternalPaymentId)).ToList()
+            }
+        };
+    }
+
+    private async Task<SendReceiptEmailRequest> BuildInvoiceEmailRequestAsync(
+        LocalReceipt receipt,
+        string customerEmail,
+        CancellationToken cancellationToken)
+    {
+        var invoiceResponse = await _invoiceService.CreateInvoiceAsync(receipt.LocalReceiptId, cancellationToken);
+        return new SendReceiptEmailRequest
+        {
+            CustomerEmail = customerEmail,
+            DocumentType = EmailDocumentTypes.Invoice,
+            Invoice = new InvoiceEmailModel
+            {
+                LocalReceiptId = invoiceResponse.Invoice.LocalReceiptId,
+                InvoiceNumber = invoiceResponse.Invoice.InvoiceNumber,
+                ErpReceiptId = invoiceResponse.Invoice.ErpReceiptId > 0 ? invoiceResponse.Invoice.ErpReceiptId : null,
+                CreatedAt = invoiceResponse.Invoice.CreatedAt,
+                CashierName = invoiceResponse.Invoice.CashierName,
+                WorkstationCode = invoiceResponse.Invoice.WorkstationCode,
+                TotalAmount = invoiceResponse.Invoice.TotalAmount,
+                Items = receipt.Items.Select(item => new InvoiceEmailItem(
+                    item.ProductName,
+                    item.Barcode,
+                    item.ProductId,
+                    item.Quantity,
+                    item.Price,
+                    item.LineTotal)).ToList()
+            }
+        };
+    }
+
+    private static SendReceiptEmailResponse CreateFailedResult(
+        SendReceiptEmailRequest request,
+        string errorMessage)
+    {
+        var attachmentName = string.Equals(request.DocumentType, EmailDocumentTypes.Invoice, StringComparison.OrdinalIgnoreCase)
+            ? $"invoice_{request.Invoice?.LocalReceiptId ?? "unknown"}.pdf"
+            : $"receipt_{request.Receipt?.LocalReceiptId ?? "unknown"}.pdf";
+
+        return new SendReceiptEmailResponse
+        {
+            MessageId = string.Empty,
+            Status = "Failed",
+            CustomerEmail = request.CustomerEmail,
+            CreatedAt = DateTime.UtcNow,
+            SentAt = null,
+            ErrorMessage = errorMessage,
+            AttachmentName = attachmentName,
+            DocumentType = string.Equals(request.DocumentType, EmailDocumentTypes.Invoice, StringComparison.OrdinalIgnoreCase)
+                ? EmailDocumentTypes.Invoice
+                : EmailDocumentTypes.Receipt
+        };
     }
 
     private async Task SaveEmailLogAsync(
@@ -140,6 +233,8 @@ public sealed class ReceiptEmailController : ControllerBase
                 0,
                 localReceiptId,
                 emailResult.CustomerEmail,
+                emailResult.DocumentType,
+                string.IsNullOrWhiteSpace(emailResult.AttachmentName) ? null : emailResult.AttachmentName,
                 string.IsNullOrWhiteSpace(emailResult.MessageId) ? null : emailResult.MessageId,
                 emailResult.Status,
                 emailResult.ErrorMessage,
@@ -152,44 +247,14 @@ public sealed class ReceiptEmailController : ControllerBase
     {
         if (string.IsNullOrWhiteSpace(request.CustomerEmail))
         {
-            return "Email покупателя не указан";
+            return "Введите email покупателя";
         }
 
         if (!EmailRegex.IsMatch(request.CustomerEmail.Trim()))
         {
-            return "Email покупателя указан неверно";
+            return "Некорректный email";
         }
 
         return null;
-    }
-
-    private static string BuildReceiptText(LocalReceipt receipt)
-    {
-        var builder = new StringBuilder();
-
-        builder.AppendLine("КАССОВЫЙ ЧЕК");
-        builder.AppendLine($"Локальный чек: {receipt.LocalReceiptId}");
-        builder.AppendLine($"Чек ERP: {receipt.ErpReceiptId}");
-        builder.AppendLine($"Кассир: {receipt.CashierName ?? receipt.CashierLogin ?? "Не указан"}");
-        builder.AppendLine($"Рабочее место: {receipt.WorkstationCode}");
-        builder.AppendLine($"Дата: {receipt.CreatedAt:yyyy-MM-dd HH:mm:ss} UTC");
-        builder.AppendLine();
-        builder.AppendLine("Товары:");
-
-        foreach (var item in receipt.Items)
-        {
-            builder.AppendLine(
-                $"{item.ProductId}; {item.ProductName ?? "Товар"}; количество: {item.Quantity:0.###}; цена: {item.Price:0.00}; сумма: {item.LineTotal:0.00}");
-        }
-
-        builder.AppendLine();
-        builder.AppendLine($"Сумма до скидок: {receipt.InitialAmount:0.00}");
-        builder.AppendLine($"Итого: {receipt.FinalAmount:0.00}");
-        builder.AppendLine($"Оплачено: {receipt.PaidAmount:0.00}");
-        builder.AppendLine($"Оплата: {receipt.PaymentType ?? "Не указана"}");
-        builder.AppendLine($"Статус: {receipt.Status}");
-        builder.AppendLine("Спасибо за покупку!");
-
-        return builder.ToString();
     }
 }

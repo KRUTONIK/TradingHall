@@ -15,11 +15,16 @@ public sealed class CashDeskApiClient : IDisposable
     private readonly HttpClient _httpClient;
 
     public CashDeskApiClient(string baseUrl)
-    {
-        _httpClient = new HttpClient
+        : this(new HttpClient
         {
             BaseAddress = new Uri(baseUrl.TrimEnd('/'))
-        };
+        })
+    {
+    }
+
+    public CashDeskApiClient(HttpClient httpClient)
+    {
+        _httpClient = httpClient;
 
         Auth = new AuthApiClient(this);
         Workstation = new WorkstationApiClient(this);

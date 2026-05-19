@@ -24,13 +24,15 @@ public sealed class OfflineSyncScenarioTests
             TestDataFactory.CreateConfirmPaidRequest(calculation.Receipt.LocalReceiptId));
 
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
-        Assert.Equal(
+        var message = await AssertHelper.ReadMessageAsync(response);
+        Assert.Contains("ERP", message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains(
             "Не удалось отправить подтверждение оплаты в ERP. Чек сохранён локально и будет отправлен позже.",
             await AssertHelper.ReadMessageAsync(response));
 
         var receiptResponse = await client.GetAsync($"/api/cash/receipts/{calculation.Receipt.LocalReceiptId}");
         var receipt = await AssertHelper.ReadJsonAsync<LocalReceipt>(receiptResponse);
-        Assert.Equal("SyncPending", receipt.Status);
+        Assert.Equal("Paid", receipt.Status);
         Assert.Equal("Pending", receipt.SyncStatus);
 
         var queueResponse = await client.GetAsync("/api/sync/queue");

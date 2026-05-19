@@ -353,6 +353,119 @@ public sealed class SalesWorkflowService
         return result;
     }
 
+    public async Task<WorkflowResult> ImportOfflineCashDeskReceiptAsync(
+        ImportOfflineCashDeskReceiptRequest request,
+        CancellationToken cancellationToken)
+    {
+        ValidateCashDeskSubmit(new SubmitCashDeskReceiptRequest(
+            request.DeviceCode,
+            request.InitialAmount,
+            request.WorkstationCode,
+            null,
+            request.Items,
+            request.LocalReceiptId,
+            request.CashierLogin,
+            request.CashierName,
+            request.ShiftId));
+
+        var workstation = await _dbContext.Workstations
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.WorkstationCode == request.WorkstationCode, cancellationToken);
+
+        if (workstation is null || !workstation.CashdeskAttached)
+        {
+            throw new ConflictException("workstation_not_ready", "Рабочее место кассы ещё не привязано.");
+        }
+
+        if (!string.IsNullOrWhiteSpace(request.LocalReceiptId))
+        {
+            var existing = await _dbContext.Receipts
+                .AsNoTracking()
+                .FirstOrDefaultAsync(x => x.SourceLocalReceiptId == request.LocalReceiptId, cancellationToken);
+            if (existing is not null)
+            {
+                return new WorkflowResult
+                {
+                    ReceiptId = existing.Id,
+                    Status = "Confirmed",
+                    Message = "Offline-чек уже импортирован"
+                };
+            }
+        }
+
+        var productMap = await _dbContext.Products
+            .Where(x => request.Items.Select(i => i.ProductId).Contains(x.Id) && !x.IsDeleted)
+            .ToDictionaryAsync(x => x.Id, cancellationToken);
+
+        if (productMap.Count != request.Items.Select(x => x.ProductId).Distinct().Count())
+        {
+            throw new ValidationExceptionEx("Один или несколько товаров не найдены.");
+        }
+
+        var now = DateTime.UtcNow;
+        var receipt = new Receipt
+        {
+            Status = "Confirmed",
+            DeviceCode = request.DeviceCode,
+            InitialAmount = request.InitialAmount,
+            FinalAmount = request.FinalAmount > 0 ? request.FinalAmount : request.InitialAmount,
+            RequestedBonuses = 0m,
+            CustomerPhoneSnapshot = request.CustomerPhone,
+            CreatedAt = request.PaidAt ?? now,
+            UpdatedAt = now,
+            IsOfflineReceipt = request.IsOfflineReceipt,
+            LoyaltyApplied = request.LoyaltyApplied,
+            SourceLocalReceiptId = request.LocalReceiptId,
+            Items = request.Items.Select(x => new ReceiptItem
+            {
+                ProductId = x.ProductId,
+                Quantity = x.Quantity,
+                Price = x.Price
+            }).ToList()
+        };
+
+        _dbContext.Receipts.Add(receipt);
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        _dbContext.ReceiptWorkflowStates.Add(new ReceiptWorkflowState
+        {
+            ReceiptId = receipt.Id,
+            State = "Confirmed",
+            CorrelationId = $"offline-{receipt.Id}",
+            WorkstationCode = request.WorkstationCode,
+            LastError = null,
+            UpdatedAt = DateTime.UtcNow
+        });
+
+        await _dbContext.SaveChangesAsync(cancellationToken);
+
+        if (request.Payments is { Count: > 0 })
+        {
+            var confirmRequest = new ConfirmReceiptRequest(
+                receipt.Id,
+                request.WorkstationCode,
+                $"offline-{receipt.Id}",
+                request.LocalReceiptId,
+                request.PaymentType,
+                request.PaidAmount,
+                receipt.FinalAmount,
+                request.PaidAt,
+                request.CashierLogin,
+                request.CashierName,
+                request.Payments);
+
+            await ValidateGiftCertificatePaymentsAsync(confirmRequest, cancellationToken);
+            await RedeemGiftCertificatePaymentsAsync(confirmRequest, receipt.Id, cancellationToken);
+        }
+
+        return new WorkflowResult
+        {
+            ReceiptId = receipt.Id,
+            Status = "Confirmed",
+            Message = "Offline-чек импортирован"
+        };
+    }
+
     public async Task<WorkflowResult> ConfirmAsync(ConfirmReceiptRequest request, CancellationToken cancellationToken)
     {
         var receipt = await _dbContext.Receipts.FirstOrDefaultAsync(x => x.Id == request.ReceiptId, cancellationToken);

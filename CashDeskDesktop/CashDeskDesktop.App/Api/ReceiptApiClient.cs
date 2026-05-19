@@ -41,12 +41,9 @@ public sealed class ReceiptApiClient
             cancellationToken);
     }
 
-    public Task<LocalReceiptDto> UpdateItemAsync(string localReceiptId, int productId, decimal quantity, CancellationToken cancellationToken = default)
+    public Task<CashDeskStatusDto> GetCashDeskStatusAsync(CancellationToken cancellationToken = default)
     {
-        return _api.PutAsync<LocalReceiptDto>(
-            $"/api/cash/receipts/{localReceiptId}/items/{productId}",
-            new UpdateItemQuantityRequest { Quantity = quantity },
-            cancellationToken);
+        return _api.GetAsync<CashDeskStatusDto>("/api/cash/status", cancellationToken);
     }
 
     public Task<LocalReceiptDto> DeleteItemAsync(string localReceiptId, int productId, CancellationToken cancellationToken = default)
@@ -124,15 +121,27 @@ public sealed class ReceiptApiClient
     public Task<SendEmailReceiptResponse> SendEmailAsync(
         string localReceiptId,
         string customerEmail,
-        bool includeInvoice,
         CancellationToken cancellationToken = default)
     {
         return _api.PostAsync<SendEmailReceiptResponse>(
             $"/api/receipts/{localReceiptId}/send-email",
             new SendEmailReceiptRequest
             {
-                CustomerEmail = customerEmail,
-                IncludeInvoice = includeInvoice
+                CustomerEmail = customerEmail
+            },
+            cancellationToken);
+    }
+
+    public Task<SendEmailReceiptResponse> SendInvoiceEmailAsync(
+        string localReceiptId,
+        string customerEmail,
+        CancellationToken cancellationToken = default)
+    {
+        return _api.PostAsync<SendEmailReceiptResponse>(
+            $"/api/receipts/{localReceiptId}/send-invoice-email",
+            new SendEmailReceiptRequest
+            {
+                CustomerEmail = customerEmail
             },
             cancellationToken);
     }

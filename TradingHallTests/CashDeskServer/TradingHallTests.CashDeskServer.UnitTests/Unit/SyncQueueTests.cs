@@ -40,7 +40,7 @@ public sealed class SyncQueueTests
         var saved = await storage.GetReceiptAsync(receipt.LocalReceiptId, null, CancellationToken.None);
         var queueItem = db.SyncQueue.Single();
         Assert.NotNull(saved);
-        Assert.Equal("SyncPending", saved!.Status);
+        Assert.Equal("Paid", saved!.Status);
         Assert.Equal("Pending", saved.SyncStatus);
         Assert.Equal("ConfirmReceipt", queueItem.OperationType);
         Assert.Equal("Pending", queueItem.Status);
@@ -84,7 +84,7 @@ public sealed class SyncQueueTests
         Assert.Equal(1, result.FailedCount);
         Assert.Equal("Pending", queueItem.Status);
         Assert.Equal(1, queueItem.TryCount);
-        Assert.Equal("SyncPending", saved!.Status);
+        Assert.Equal("Paid", saved!.Status);
         Assert.Equal("Pending", saved.SyncStatus);
         Assert.False(string.IsNullOrWhiteSpace(saved.LastSyncError));
     }
@@ -109,7 +109,7 @@ public sealed class SyncQueueTests
         var queueItem = db.SyncQueue.Single();
         Assert.Equal("Failed", queueItem.Status);
         Assert.Equal(1, queueItem.TryCount);
-        Assert.Equal("SyncFailed", saved!.Status);
+        Assert.Equal("Paid", saved!.Status);
         Assert.Equal("Failed", saved.SyncStatus);
     }
 

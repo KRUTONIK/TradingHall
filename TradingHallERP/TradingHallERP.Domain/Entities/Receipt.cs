@@ -14,5 +14,8 @@ public sealed class Receipt
     public string? CustomerPhoneSnapshot { get; set; }
     public string? TerminalInfoJson { get; set; }
     public string? CouponPrintJson { get; set; }
+    public bool IsOfflineReceipt { get; set; }
+    public bool LoyaltyApplied { get; set; } = true;
+    public string? SourceLocalReceiptId { get; set; }
     public ICollection<ReceiptItem> Items { get; set; } = new List<ReceiptItem>();
 }

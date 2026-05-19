@@ -47,6 +47,10 @@ public interface ILocalCashDeskStorage
         string correlationId,
         CancellationToken cancellationToken,
         int? erpReceiptId = null);
+    Task<LocalReceipt> MarkReceiptReadyForOfflinePaymentAsync(
+        string localReceiptId,
+        string message,
+        CancellationToken cancellationToken);
     Task<LocalReceipt> MarkReceiptFailedAsync(
         string localReceiptId,
         string errorMessage,
@@ -120,6 +124,14 @@ public interface ILocalCashDeskStorage
         CancellationToken cancellationToken);
     Task<LocalReceipt> CancelReceiptAsync(string localReceiptId, CancellationToken cancellationToken);
     Task<LocalReceipt> MarkReceiptConfirmedAsync(string localReceiptId, CancellationToken cancellationToken);
+    Task<LocalReceipt> MarkReceiptCompletedOfflineAsync(
+        string localReceiptId,
+        string message,
+        CancellationToken cancellationToken);
+    Task<LocalReceipt> MarkOfflineReceiptImportedAsync(
+        string localReceiptId,
+        int erpReceiptId,
+        CancellationToken cancellationToken);
     Task<LocalReceipt> MarkReceiptRolledBackAsync(string localReceiptId, CancellationToken cancellationToken);
     Task<LocalReceipt> MarkReceiptSyncPendingAsync(string localReceiptId, CancellationToken cancellationToken);
     Task<LocalReceipt> UpdateFiscalInfoAsync(string localReceiptId, FiscalizationResult result, CancellationToken cancellationToken);

@@ -91,10 +91,8 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
                 || x.Status == "ReadyForPayment"
                 || x.Status == "PaymentInProgress"
                 || x.Status == "PartiallyPaid"
-                || x.Status == "Paid"
-                || x.Status == "SyncPending"
-                || x.Status == "SyncFailed"
-                || x.Status == "Failed"),
+                || x.Status == "Failed"
+                || ((x.Status == "Paid" || x.Status == "CompletedOffline") && x.SyncStatus != "Synced")),
             cancellationToken);
 
         if (hasUnfinishedReceipts)
@@ -104,12 +102,20 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
 
         shift.TotalReceipts = await _db.LocalReceipts.CountAsync(x =>
             x.ShiftId == shift.ShiftId
-            && (x.Status == "Confirmed" || x.Status == "Fiscalized" || x.Status == "Synced"),
+            && (x.Status == "Confirmed"
+                || x.Status == "Fiscalized"
+                || x.Status == "Synced"
+                || x.Status == "CompletedOffline"
+                || (x.Status == "Paid" && x.SyncStatus == "Synced")),
             cancellationToken);
 
         var closeReceiptAmounts = await _db.LocalReceipts
             .Where(x => x.ShiftId == shift.ShiftId
-                && (x.Status == "Confirmed" || x.Status == "Fiscalized" || x.Status == "Synced"))
+                && (x.Status == "Confirmed"
+                    || x.Status == "Fiscalized"
+                    || x.Status == "Synced"
+                    || x.Status == "CompletedOffline"
+                    || (x.Status == "Paid" && x.SyncStatus == "Synced")))
             .Select(x => x.FinalAmount)
             .ToListAsync(cancellationToken);
 
@@ -298,6 +304,7 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
         receipt.RequestedBonuses = requestedBonuses;
         receipt.FinalAmount = erpResult.FinalAmount;
         receipt.Status = "ReadyForPayment";
+        receipt.IsOfflineCreated = false;
         receipt.SyncStatus = "NotRequired";
         receipt.LastSyncError = null;
         receipt.UpdatedAt = DateTime.UtcNow;
@@ -335,6 +342,35 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
         }
 
         receipt.LastSyncError = null;
+        receipt.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync(cancellationToken);
+        return (await GetReceiptAsync(localReceiptId, null, cancellationToken))!;
+    }
+
+    public async Task<LocalReceipt> MarkReceiptReadyForOfflinePaymentAsync(
+        string localReceiptId,
+        string message,
+        CancellationToken cancellationToken)
+    {
+        var receipt = await GetRequiredReceiptEntityAsync(localReceiptId, cancellationToken);
+        if (receipt.Status is not ("Draft" or "SentToErp" or "WaitingForLoyalty"))
+        {
+            throw new InvalidOperationException("Рассчитать можно только черновик чека");
+        }
+
+        if (receipt.Items.Count == 0)
+        {
+            throw new InvalidOperationException("В чеке нет товаров");
+        }
+
+        receipt.ErpReceiptId = 0;
+        receipt.FinalAmount = receipt.InitialAmount;
+        receipt.RequestedBonuses = 0m;
+        receipt.Status = "ReadyForPayment";
+        receipt.IsOfflineCreated = true;
+        receipt.SyncStatus = "Pending";
+        receipt.SyncTryCount = 0;
+        receipt.LastSyncError = message;
         receipt.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(cancellationToken);
         return (await GetReceiptAsync(localReceiptId, null, cancellationToken))!;
@@ -437,9 +473,9 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
                 || x.Status == "PaymentInProgress"
                 || x.Status == "PartiallyPaid"
                 || x.Status == "Paid"
-                || x.Status == "SyncPending"
-                || x.Status == "SyncFailed"
-                || x.Status == "Failed")
+                || x.Status == "Failed"
+                || (x.Status == "CompletedOffline" && x.SyncStatus != "Synced")
+                || ((x.Status == "Confirmed" || x.Status == "Fiscalized") && x.SyncStatus != "Synced"))
             .OrderByDescending(x => x.UpdatedAt)
             .Select(x => new LocalReceiptEventDiagnostic(
                 x.LocalReceiptId,
@@ -559,6 +595,7 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
             or "PaymentInProgress"
             or "PartiallyPaid"
             or "Paid"
+            or "CompletedOffline"
             or "Confirming"
             or "Confirmed"
             or "Fiscalized"
@@ -767,7 +804,7 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
         receipt.PaymentType = paymentTypes.Count == 1 ? paymentTypes[0] : "Mixed";
         receipt.PaidAmount = paidAmount;
         receipt.Status = paidAmount >= receipt.FinalAmount ? "Paid" : "PartiallyPaid";
-        receipt.SyncStatus = "NotRequired";
+        receipt.SyncStatus = receipt.IsOfflineCreated ? "Pending" : "NotRequired";
         receipt.LastSyncError = null;
         receipt.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(cancellationToken);
@@ -899,12 +936,68 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
             throw new InvalidOperationException("Покупка уже подтверждена");
         }
 
-        if (receipt.Status != "Paid" && receipt.Status != "SyncPending" && receipt.Status != "SyncFailed")
+        if (receipt.Status != "Paid")
         {
             throw new InvalidOperationException("Сначала оплатите чек");
         }
 
         receipt.Status = "Confirmed";
+        receipt.SyncStatus = "Synced";
+        receipt.LastSyncError = null;
+        receipt.SyncedAt = DateTime.UtcNow;
+        receipt.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync(cancellationToken);
+
+        await RecalculateShiftTotalsAsync(receipt.ShiftId, cancellationToken);
+        await _db.SaveChangesAsync(cancellationToken);
+        return (await GetReceiptAsync(localReceiptId, null, cancellationToken))!;
+    }
+
+    public async Task<LocalReceipt> MarkReceiptCompletedOfflineAsync(
+        string localReceiptId,
+        string message,
+        CancellationToken cancellationToken)
+    {
+        var receipt = await GetRequiredReceiptEntityAsync(localReceiptId, cancellationToken);
+
+        if (receipt.Status == "CompletedOffline")
+        {
+            return (await GetReceiptAsync(localReceiptId, null, cancellationToken))!;
+        }
+
+        if (receipt.Status != "Paid")
+        {
+            throw new InvalidOperationException("РЎРЅР°С‡Р°Р»Р° РѕРїР»Р°С‚РёС‚Рµ С‡РµРє");
+        }
+
+        receipt.Status = "CompletedOffline";
+        receipt.SyncStatus = "Pending";
+        receipt.LastSyncError = message;
+        receipt.SyncTryCount = 0;
+        receipt.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync(cancellationToken);
+
+        await RecalculateShiftTotalsAsync(receipt.ShiftId, cancellationToken);
+        await _db.SaveChangesAsync(cancellationToken);
+        return (await GetReceiptAsync(localReceiptId, null, cancellationToken))!;
+    }
+
+    public async Task<LocalReceipt> MarkOfflineReceiptImportedAsync(
+        string localReceiptId,
+        int erpReceiptId,
+        CancellationToken cancellationToken)
+    {
+        var receipt = await GetRequiredReceiptEntityAsync(localReceiptId, cancellationToken);
+        if (erpReceiptId > 0)
+        {
+            receipt.ErpReceiptId = erpReceiptId;
+        }
+
+        if (receipt.Status != "CompletedOffline")
+        {
+            receipt.Status = "CompletedOffline";
+        }
+
         receipt.SyncStatus = "Synced";
         receipt.LastSyncError = null;
         receipt.SyncedAt = DateTime.UtcNow;
@@ -937,7 +1030,6 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
     public async Task<LocalReceipt> MarkReceiptSyncPendingAsync(string localReceiptId, CancellationToken cancellationToken)
     {
         var receipt = await GetRequiredReceiptEntityAsync(localReceiptId, cancellationToken);
-        receipt.Status = "SyncPending";
         receipt.SyncStatus = "Pending";
         receipt.UpdatedAt = DateTime.UtcNow;
         await _db.SaveChangesAsync(cancellationToken);
@@ -995,7 +1087,7 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
             existing.LastTryAt = DateTime.UtcNow;
             await UpdateReceiptSyncStateAsync(
                 localReceiptId,
-                "SyncPending",
+                null,
                 "Pending",
                 lastError,
                 existing.TryCount,
@@ -1016,7 +1108,7 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
 
         await UpdateReceiptSyncStateAsync(
             localReceiptId,
-            "SyncPending",
+            null,
             "Pending",
             lastError,
             0,
@@ -1059,7 +1151,7 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
         item.LastTryAt = DateTime.UtcNow;
         await UpdateReceiptSyncStateAsync(
             item.LocalReceiptId,
-            "SyncFailed",
+            null,
             "Failed",
             errorMessage,
             item.TryCount,
@@ -1186,6 +1278,8 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
         {
             LocalReceiptId = log.LocalReceiptId,
             CustomerEmail = log.CustomerEmail,
+            DocumentType = log.DocumentType,
+            AttachmentFileName = log.AttachmentFileName,
             MessageId = log.MessageId,
             Status = log.Status,
             ErrorMessage = log.ErrorMessage,
@@ -1444,7 +1538,11 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
         var operationsQuery = ApplyPeriod(_db.CashOperationLogs.AsNoTracking(), x => x.CreatedAt, dateFrom, dateTo);
 
         var receiptAmounts = await receiptsQuery
-            .Where(x => x.Status == "Confirmed" || x.Status == "Fiscalized" || x.Status == "Synced")
+            .Where(x => x.Status == "Confirmed"
+                || x.Status == "Fiscalized"
+                || x.Status == "Synced"
+                || x.Status == "CompletedOffline"
+                || (x.Status == "Paid" && x.SyncStatus == "Synced"))
             .Select(x => x.FinalAmount)
             .ToListAsync(cancellationToken);
 
@@ -1453,7 +1551,11 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
             await shiftsQuery.CountAsync(x => x.Status == "Open", cancellationToken),
             await shiftsQuery.CountAsync(x => x.Status == "Closed", cancellationToken),
             await receiptsQuery.CountAsync(
-                x => x.Status == "Confirmed" || x.Status == "Fiscalized" || x.Status == "Synced",
+                x => x.Status == "Confirmed"
+                    || x.Status == "Fiscalized"
+                    || x.Status == "Synced"
+                    || x.Status == "CompletedOffline"
+                    || (x.Status == "Paid" && x.SyncStatus == "Synced"),
                 cancellationToken),
             receiptAmounts.Sum(),
             await receiptsQuery.CountAsync(x => x.FiscalStatus == "Fiscalized", cancellationToken),
@@ -1528,12 +1630,20 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
 
         shift.TotalReceipts = await _db.LocalReceipts.CountAsync(x =>
             x.ShiftId == shiftId
-            && (x.Status == "Confirmed" || x.Status == "Fiscalized" || x.Status == "Synced"),
+            && (x.Status == "Confirmed"
+                || x.Status == "Fiscalized"
+                || x.Status == "Synced"
+                || x.Status == "CompletedOffline"
+                || (x.Status == "Paid" && x.SyncStatus == "Synced")),
             cancellationToken);
 
         var receiptAmounts = await _db.LocalReceipts
             .Where(x => x.ShiftId == shiftId
-                && (x.Status == "Confirmed" || x.Status == "Fiscalized" || x.Status == "Synced"))
+                && (x.Status == "Confirmed"
+                    || x.Status == "Fiscalized"
+                    || x.Status == "Synced"
+                    || x.Status == "CompletedOffline"
+                    || (x.Status == "Paid" && x.SyncStatus == "Synced")))
             .Select(x => x.FinalAmount)
             .ToListAsync(cancellationToken);
 
@@ -1592,6 +1702,7 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
             LastSyncError = entity.LastSyncError,
             SyncedAt = entity.SyncedAt,
             SyncTryCount = entity.SyncTryCount,
+            IsOfflineCreated = entity.IsOfflineCreated,
             Items = entity.Items
                 .OrderBy(x => x.Id)
                 .Select(ToItem)
@@ -1685,6 +1796,8 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
             entity.Id,
             entity.LocalReceiptId,
             entity.CustomerEmail,
+            entity.DocumentType,
+            entity.AttachmentFileName,
             entity.MessageId,
             entity.Status,
             entity.ErrorMessage,

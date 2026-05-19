@@ -17,7 +17,8 @@ public sealed class SaleCompletedForm : Form
     private readonly CashDeskApiClient _api;
     private readonly IReceiptPrinterService _printerService;
     private readonly PrinterSettingsOptions _printerSettings;
-    private readonly Label _statusLabel = new();
+    private readonly Label _saleStatusLabel = new();
+    private readonly Label _syncStatusLabel = new();
     private readonly Label _fiscalLabel = new();
     private readonly RichTextBox _resultBox = new();
 
@@ -36,7 +37,7 @@ public sealed class SaleCompletedForm : Form
 
         Text = "Продажа завершена";
         StartPosition = FormStartPosition.CenterParent;
-        Width = 920;
+        Width = 980;
         Height = 560;
         MinimumSize = new Size(760, 460);
 
@@ -53,7 +54,7 @@ public sealed class SaleCompletedForm : Form
         var header = new TableLayoutPanel
         {
             Dock = DockStyle.Top,
-            Height = 165,
+            Height = 190,
             ColumnCount = 2,
             Padding = new Padding(14)
         };
@@ -66,11 +67,16 @@ public sealed class SaleCompletedForm : Form
         AddHeaderRow(header, "Оплачено:", UpdatedReceipt.PaidAmount.ToString("0.00"));
         AddHeaderRow(header, "Оплата:", TranslatePaymentType(UpdatedReceipt.PaymentType));
 
-        _statusLabel.Dock = DockStyle.Fill;
-        _statusLabel.TextAlign = ContentAlignment.MiddleLeft;
+        _saleStatusLabel.Dock = DockStyle.Fill;
+        _saleStatusLabel.TextAlign = ContentAlignment.MiddleLeft;
         header.Controls.Add(new Label { Text = "Статус:", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 5);
-        header.Controls.Add(_statusLabel, 1, 5);
+        header.Controls.Add(_saleStatusLabel, 1, 5);
 
+        _syncStatusLabel.Dock = DockStyle.Fill;
+        _syncStatusLabel.TextAlign = ContentAlignment.MiddleLeft;
+        header.Controls.Add(new Label { Text = "Синхронизация:", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 6);
+        header.Controls.Add(_syncStatusLabel, 1, 7);
+        header.Controls.Add(new Label { Text = "Синхронизация:", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 7);
         _fiscalLabel.Dock = DockStyle.Fill;
         _fiscalLabel.TextAlign = ContentAlignment.MiddleLeft;
         header.Controls.Add(new Label { Text = "Фискализация:", Dock = DockStyle.Fill, TextAlign = ContentAlignment.MiddleLeft }, 0, 6);
@@ -92,7 +98,8 @@ public sealed class SaleCompletedForm : Form
         buttons.Controls.Add(ActionButton("Фискализировать", FiscalizeAsync, 130));
         buttons.Controls.Add(ActionButton("Печать чека", PrintReceiptAsync, 120));
         buttons.Controls.Add(ActionButton("Товарная накладная", PrintInvoiceAsync, 155));
-        buttons.Controls.Add(ActionButton("Отправить чек на email", SendEmailAsync, 180));
+        buttons.Controls.Add(ActionButton("Отправить чек на email", SendReceiptEmailAsync, 180));
+        buttons.Controls.Add(ActionButton("Отправить накладную на email", SendInvoiceEmailAsync, 210));
         buttons.Controls.Add(ActionButton("Новый чек", NewReceiptAsync, 110));
         buttons.Controls.Add(ActionButton("Закрыть", CloseOnlyAsync, 100));
 
@@ -169,18 +176,9 @@ public sealed class SaleCompletedForm : Form
         form.ShowDialog(this);
     }
 
-    private void ShowPdfPrinterWarningIfNeeded()
+    private async Task SendReceiptEmailAsync()
     {
-        var warning = WindowsReceiptPrinterService.GetPrinterWarning(_printerSettings.GetPrinterNameForWarning());
-        if (!string.IsNullOrWhiteSpace(warning))
-        {
-            MessageBox.Show(warning, "Печать", MessageBoxButtons.OK, MessageBoxIcon.Information);
-        }
-    }
-
-    private async Task SendEmailAsync()
-    {
-        using var emailForm = new SendEmailReceiptForm();
+        using var emailForm = new SendEmailReceiptForm("Отправка PDF-чека на email");
         if (emailForm.ShowDialog(this) != DialogResult.OK)
         {
             return;
@@ -188,13 +186,36 @@ public sealed class SaleCompletedForm : Form
 
         var response = await _api.Receipt.SendEmailAsync(
             UpdatedReceipt.LocalReceiptId,
-            emailForm.CustomerEmail,
-            emailForm.IncludeInvoice);
+            emailForm.CustomerEmail);
 
-        using var resultForm = new ResultTextForm(
-            "Отправка электронного чека",
-            CashDeskApiClient.ToPrettyText(response));
-        resultForm.ShowDialog(this);
+        if (!string.Equals(response.Status, "Sent", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(response.EmailResult.Status, "Sent", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException($"Не удалось отправить PDF-документ: {response.EmailResult.ErrorMessage ?? response.Message}");
+        }
+
+        MessageBox.Show("PDF-чек отправлен на email", "Email", MessageBoxButtons.OK, MessageBoxIcon.Information);
+    }
+
+    private async Task SendInvoiceEmailAsync()
+    {
+        using var emailForm = new SendEmailReceiptForm("Отправка PDF-накладной на email");
+        if (emailForm.ShowDialog(this) != DialogResult.OK)
+        {
+            return;
+        }
+
+        var response = await _api.Receipt.SendInvoiceEmailAsync(
+            UpdatedReceipt.LocalReceiptId,
+            emailForm.CustomerEmail);
+
+        if (!string.Equals(response.Status, "Sent", StringComparison.OrdinalIgnoreCase)
+            || !string.Equals(response.EmailResult.Status, "Sent", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException($"Не удалось отправить PDF-документ: {response.EmailResult.ErrorMessage ?? response.Message}");
+        }
+
+        MessageBox.Show("Товарная накладная PDF отправлена на email", "Email", MessageBoxButtons.OK, MessageBoxIcon.Information);
     }
 
     private Task NewReceiptAsync()
@@ -215,8 +236,11 @@ public sealed class SaleCompletedForm : Form
 
     private void RefreshView()
     {
-        _statusLabel.Text = TranslateReceiptStatus(UpdatedReceipt.Status);
+        _saleStatusLabel.Text = TranslateSaleStatus(UpdatedReceipt);
+        _syncStatusLabel.Text = TranslateSyncStatus(UpdatedReceipt.SyncStatus);
+        _syncStatusLabel.ForeColor = GetSyncStatusColor(UpdatedReceipt.SyncStatus);
         _fiscalLabel.Text = TranslateFiscalStatus(UpdatedReceipt.FiscalStatus);
+        SetActionButtonState("Р¤РёСЃРєР°Р»РёР·РёСЂРѕРІР°С‚СЊ", CanFiscalize(UpdatedReceipt));
         _resultBox.Text = BuildConfirmText();
     }
 
@@ -230,6 +254,19 @@ public sealed class SaleCompletedForm : Form
         {
             builder.AppendLine(ConfirmResponse.Message);
             builder.AppendLine();
+        }
+
+        if (UpdatedReceipt.IsOfflineCreated && !string.Equals(UpdatedReceipt.SyncStatus, "Synced", StringComparison.OrdinalIgnoreCase))
+        {
+            builder.AppendLine("ERP недоступна. Чек оплачен и сохранён локально. Он будет отправлен в ERP после восстановления связи.");
+            builder.AppendLine("Чек ожидает синхронизации с ERP.");
+            builder.AppendLine();
+
+            if (!CanFiscalize(UpdatedReceipt))
+            {
+                builder.AppendLine("Фискализация будет доступна после синхронизации с ERP.");
+                builder.AppendLine();
+            }
         }
 
         if (ConfirmResponse?.ErpResult is not null)
@@ -273,6 +310,47 @@ public sealed class SaleCompletedForm : Form
         builder.AppendLine($"Действует до: {coupon.ExpiresAt:yyyy-MM-dd HH:mm}");
     }
 
+    private void ShowPdfPrinterWarningIfNeeded()
+    {
+        var warning = WindowsReceiptPrinterService.GetPrinterWarning(_printerSettings.GetPrinterNameForWarning());
+        if (!string.IsNullOrWhiteSpace(warning))
+        {
+            MessageBox.Show(warning, "Печать", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
+    }
+
+    private void SetActionButtonState(string buttonText, bool enabled)
+    {
+        var isFiscalizeButton = buttonText.Contains("Р¤РёСЃРє", StringComparison.OrdinalIgnoreCase)
+            || buttonText.Contains("Фискал", StringComparison.OrdinalIgnoreCase);
+
+        foreach (var button in FindButtons(Controls))
+        {
+            if (string.Equals(button.Text, buttonText, StringComparison.Ordinal)
+                || isFiscalizeButton && (button.Text.Contains("Фискал", StringComparison.OrdinalIgnoreCase)
+                    || button.Text.Contains("Р¤РёСЃРє", StringComparison.OrdinalIgnoreCase)))
+            {
+                button.Enabled = enabled;
+            }
+        }
+    }
+
+    private static IEnumerable<Button> FindButtons(Control.ControlCollection controls)
+    {
+        foreach (Control control in controls)
+        {
+            if (control is Button button)
+            {
+                yield return button;
+            }
+
+            foreach (var child in FindButtons(control.Controls))
+            {
+                yield return child;
+            }
+        }
+    }
+
     private async Task TryAsync(Func<Task> action)
     {
         try
@@ -300,6 +378,17 @@ public sealed class SaleCompletedForm : Form
         }
     }
 
+    private static string TranslateSaleStatus(LocalReceiptDto receipt)
+    {
+        if (string.Equals(receipt.Status, "CompletedOffline", StringComparison.OrdinalIgnoreCase)
+            || receipt.IsOfflineCreated && !string.Equals(receipt.SyncStatus, "Synced", StringComparison.OrdinalIgnoreCase))
+        {
+            return "Продажа завершена локально";
+        }
+
+        return TranslateReceiptStatus(receipt.Status);
+    }
+
     private static string TranslateReceiptStatus(string? status)
     {
         return status switch
@@ -314,6 +403,36 @@ public sealed class SaleCompletedForm : Form
             "SyncPending" => "Ждёт отправки",
             _ => status ?? "-"
         };
+    }
+
+    private static string TranslateSyncStatus(string? syncStatus)
+    {
+        return syncStatus switch
+        {
+            "Pending" => "Ожидает отправки в ERP",
+            "Processing" => "Отправляется",
+            "Synced" => "Синхронизировано",
+            "Failed" => "Ошибка синхронизации, будет повтор",
+            "NotRequired" => "Не требуется",
+            _ => syncStatus ?? "-"
+        };
+    }
+
+    private static Color GetSyncStatusColor(string? syncStatus)
+    {
+        return syncStatus switch
+        {
+            "Pending" => Color.DarkOrange,
+            "Processing" => Color.DarkBlue,
+            "Failed" => Color.DarkRed,
+            "Synced" => Color.DarkGreen,
+            _ => SystemColors.ControlText
+        };
+    }
+
+    private static bool CanFiscalize(LocalReceiptDto receipt)
+    {
+        return !(receipt.IsOfflineCreated && !string.Equals(receipt.SyncStatus, "Synced", StringComparison.OrdinalIgnoreCase));
     }
 
     private static string TranslateFiscalStatus(string? status)

@@ -91,6 +91,7 @@ public sealed class LocalReceiptDto
     public string? LastSyncError { get; set; }
     public DateTime? SyncedAt { get; set; }
     public int SyncTryCount { get; set; }
+    public bool IsOfflineCreated { get; set; }
 }
 
 public sealed class LocalReceiptPaymentDto
@@ -145,17 +146,25 @@ public sealed class AddItemByBarcodeRequest
     public decimal Quantity { get; set; }
 }
 
-public sealed class UpdateItemQuantityRequest
-{
-    public decimal Quantity { get; set; }
-}
-
 public sealed class ErpProductDto
 {
     public int Id { get; set; }
     public string Name { get; set; } = string.Empty;
     public decimal Price { get; set; }
     public string? Barcode { get; set; }
+    public string Unit { get; set; } = "pcs";
+    public bool IsWeighted { get; set; }
+    public bool IsActive { get; set; } = true;
+    public DateTime? UpdatedAt { get; set; }
+}
+
+public sealed class CashDeskStatusDto
+{
+    public string Mode { get; set; } = "Online";
+    public bool ErpAvailable { get; set; }
+    public DateTime? LastErpCheckAt { get; set; }
+    public DateTime? LastProductCacheUpdateAt { get; set; }
+    public int CachedProductsCount { get; set; }
 }
 
 public sealed class CalculateReceiptResponse
@@ -329,12 +338,13 @@ public sealed class InvoicePrintResponse
 public sealed class SendEmailReceiptRequest
 {
     public string CustomerEmail { get; set; } = string.Empty;
-    public bool IncludeInvoice { get; set; }
 }
 
 public sealed class SendEmailReceiptResponse
 {
+    public string Status { get; set; } = string.Empty;
     public string Message { get; set; } = string.Empty;
+    public string AttachmentName { get; set; } = string.Empty;
     public SendReceiptEmailResponse EmailResult { get; set; } = new();
 }
 
@@ -346,6 +356,8 @@ public sealed class SendReceiptEmailResponse
     public DateTime CreatedAt { get; set; }
     public DateTime? SentAt { get; set; }
     public string? ErrorMessage { get; set; }
+    public string AttachmentName { get; set; } = string.Empty;
+    public string DocumentType { get; set; } = string.Empty;
 }
 
 public sealed class SyncStatusDto

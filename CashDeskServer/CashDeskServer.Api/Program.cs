@@ -6,6 +6,7 @@ using CashDeskServer.Api.Services.Audit;
 using CashDeskServer.Api.Services.Fiscal;
 using CashDeskServer.Api.Services.Invoices;
 using CashDeskServer.Api.Services.Messaging;
+using CashDeskServer.Api.Services.ProductCache;
 using CashDeskServer.Api.Services.Sync;
 using CashDeskServer.Api.State;
 using CashDeskServer.Api.Workstation;
@@ -28,6 +29,8 @@ builder.Services.AddSingleton<WorkstationCodeProvider>();
 builder.Services.AddSingleton<CashDeskSessionState>();
 builder.Services.AddSingleton<IFiscalPrinterService, FiscalPrinterStubService>();
 builder.Services.Configure<SyncOptions>(builder.Configuration.GetSection("Sync"));
+builder.Services.Configure<ProductCacheOptions>(builder.Configuration.GetSection("ProductCache"));
+builder.Services.Configure<OfflineModeOptions>(builder.Configuration.GetSection("OfflineMode"));
 builder.Services.AddDbContext<CashDeskLocalDbContext>(options =>
 {
     var connectionString = builder.Configuration.GetConnectionString("CashDeskLocalDb")
@@ -38,6 +41,8 @@ builder.Services.AddScoped<ILocalCashDeskStorage, EfLocalCashDeskStorage>();
 builder.Services.AddScoped<ICashOperationLogger, CashOperationLogger>();
 builder.Services.AddScoped<IInvoiceService, InvoiceService>();
 builder.Services.AddScoped<ISyncQueueProcessor, SyncQueueProcessor>();
+builder.Services.AddScoped<IProductCacheService, ProductCacheService>();
+builder.Services.AddSingleton<IErpAvailabilityService, ErpAvailabilityService>();
 builder.Services.Configure<StripeAcquiringOptions>(builder.Configuration.GetSection("Stripe"));
 builder.Services.AddScoped<IStripeAcquiringService, StripeAcquiringService>();
 builder.Services.Configure<RabbitMqOptions>(builder.Configuration.GetSection("RabbitMq"));
@@ -45,6 +50,10 @@ builder.Services.AddScoped<IReceiptUpdateProcessor, ReceiptUpdateProcessor>();
 if (builder.Configuration.GetValue("Sync:Enabled", true))
 {
     builder.Services.AddHostedService<SyncQueueBackgroundService>();
+}
+if (builder.Configuration.GetValue("ProductCache:Enabled", true))
+{
+    builder.Services.AddHostedService<ProductCacheRefreshBackgroundService>();
 }
 if (builder.Configuration.GetValue("RabbitMq:Enabled", false))
 {
@@ -170,11 +179,45 @@ static async Task EnsureLocalSchemaAsync(CashDeskLocalDbContext db)
         await EnsureLocalEmailReceiptLogsTableAsync(db);
         await EnsureCashOperationLogsTableAsync(db);
         await EnsureProcessedReceiptEventsTableAsync(db);
+        await EnsureCachedProductsTableAsync(db);
+        await AddColumnIfMissingAsync(
+            db,
+            columns,
+            "IsOfflineCreated",
+            "ALTER TABLE local_receipts ADD COLUMN IsOfflineCreated INTEGER NOT NULL DEFAULT 0");
     }
     finally
     {
         await db.Database.CloseConnectionAsync();
     }
+}
+
+static async Task EnsureCachedProductsTableAsync(CashDeskLocalDbContext db)
+{
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE TABLE IF NOT EXISTS cached_products (
+            Id INTEGER NOT NULL CONSTRAINT PK_cached_products PRIMARY KEY AUTOINCREMENT,
+            ErpProductId INTEGER NOT NULL,
+            Name TEXT NOT NULL,
+            Barcode TEXT NOT NULL,
+            Price TEXT NOT NULL,
+            Unit TEXT NOT NULL DEFAULT 'pcs',
+            IsWeighted INTEGER NOT NULL DEFAULT 0,
+            IsActive INTEGER NOT NULL DEFAULT 1,
+            UpdatedAt TEXT NOT NULL,
+            CachedAt TEXT NOT NULL
+        );
+        """);
+
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE UNIQUE INDEX IF NOT EXISTS IX_cached_products_Barcode
+        ON cached_products (Barcode);
+        """);
+
+    await db.Database.ExecuteSqlRawAsync("""
+        CREATE UNIQUE INDEX IF NOT EXISTS IX_cached_products_ErpProductId
+        ON cached_products (ErpProductId);
+        """);
 }
 
 static async Task EnsureProcessedReceiptEventsTableAsync(CashDeskLocalDbContext db)
@@ -202,6 +245,8 @@ static async Task EnsureLocalEmailReceiptLogsTableAsync(CashDeskLocalDbContext d
             Id INTEGER NOT NULL CONSTRAINT PK_local_email_receipt_logs PRIMARY KEY AUTOINCREMENT,
             LocalReceiptId TEXT NOT NULL,
             CustomerEmail TEXT NOT NULL,
+            DocumentType TEXT NOT NULL DEFAULT 'Receipt',
+            AttachmentFileName TEXT NULL,
             MessageId TEXT NULL,
             Status TEXT NOT NULL,
             ErrorMessage TEXT NULL,
@@ -214,6 +259,18 @@ static async Task EnsureLocalEmailReceiptLogsTableAsync(CashDeskLocalDbContext d
         CREATE INDEX IF NOT EXISTS IX_local_email_receipt_logs_LocalReceiptId
         ON local_email_receipt_logs (LocalReceiptId);
         """);
+
+    var columns = await GetTableColumnsAsync(db, "local_email_receipt_logs");
+    await AddColumnIfMissingAsync(
+        db,
+        columns,
+        "DocumentType",
+        "ALTER TABLE local_email_receipt_logs ADD COLUMN DocumentType TEXT NOT NULL DEFAULT 'Receipt'");
+    await AddColumnIfMissingAsync(
+        db,
+        columns,
+        "AttachmentFileName",
+        "ALTER TABLE local_email_receipt_logs ADD COLUMN AttachmentFileName TEXT NULL");
 }
 
 static async Task EnsureLocalReceiptPaymentsTableAsync(CashDeskLocalDbContext db)

@@ -10,6 +10,7 @@ public static class ReceiptStatuses
     public const string PaymentInProgress = "PaymentInProgress";
     public const string PartiallyPaid = "PartiallyPaid";
     public const string Paid = "Paid";
+    public const string CompletedOffline = "CompletedOffline";
     public const string PaymentCancelled = "PaymentCancelled";
     public const string Confirmed = "Confirmed";
     public const string Fiscalized = "Fiscalized";

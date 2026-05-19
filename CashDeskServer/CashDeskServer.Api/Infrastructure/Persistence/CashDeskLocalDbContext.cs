@@ -20,6 +20,7 @@ public sealed class CashDeskLocalDbContext : DbContext
     public DbSet<SyncQueueItemEntity> SyncQueue => Set<SyncQueueItemEntity>();
     public DbSet<CashOperationLogEntity> CashOperationLogs => Set<CashOperationLogEntity>();
     public DbSet<ProcessedReceiptEventEntity> ProcessedReceiptEvents => Set<ProcessedReceiptEventEntity>();
+    public DbSet<CachedProductEntity> CachedProducts => Set<CachedProductEntity>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -142,6 +143,8 @@ public sealed class CashDeskLocalDbContext : DbContext
             entity.HasIndex(x => x.LocalReceiptId);
             entity.Property(x => x.LocalReceiptId).HasMaxLength(64).IsRequired();
             entity.Property(x => x.CustomerEmail).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.DocumentType).HasMaxLength(32).IsRequired();
+            entity.Property(x => x.AttachmentFileName).HasMaxLength(255);
             entity.Property(x => x.MessageId).HasMaxLength(100);
             entity.Property(x => x.Status).HasMaxLength(32).IsRequired();
             entity.Property(x => x.ErrorMessage).HasMaxLength(1000);
@@ -187,6 +190,18 @@ public sealed class CashDeskLocalDbContext : DbContext
             entity.Property(x => x.MessageId).HasMaxLength(100).IsRequired();
             entity.Property(x => x.CorrelationId).HasMaxLength(100);
             entity.Property(x => x.LocalReceiptId).HasMaxLength(64);
+        });
+
+        modelBuilder.Entity<CachedProductEntity>(entity =>
+        {
+            entity.ToTable("cached_products");
+            entity.HasKey(x => x.Id);
+            entity.HasIndex(x => x.Barcode).IsUnique();
+            entity.HasIndex(x => x.ErpProductId).IsUnique();
+            entity.Property(x => x.Name).HasMaxLength(300).IsRequired();
+            entity.Property(x => x.Barcode).HasMaxLength(100).IsRequired();
+            entity.Property(x => x.Price).HasPrecision(10, 2);
+            entity.Property(x => x.Unit).HasMaxLength(32).IsRequired();
         });
     }
 }

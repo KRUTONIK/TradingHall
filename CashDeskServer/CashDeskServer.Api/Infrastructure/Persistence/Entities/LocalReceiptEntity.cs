@@ -30,6 +30,7 @@ public sealed class LocalReceiptEntity
     public string? LastSyncError { get; set; }
     public DateTime? SyncedAt { get; set; }
     public int SyncTryCount { get; set; }
+    public bool IsOfflineCreated { get; set; }
     public List<LocalReceiptItemEntity> Items { get; set; } = new();
     public List<LocalReceiptPaymentEntity> Payments { get; set; } = new();
     public List<ExternalPaymentEntity> ExternalPayments { get; set; } = new();

@@ -1,6 +1,7 @@
-using Microsoft.AspNetCore.Mvc;
 using CashDeskEmailService.Api.Services;
 using CashDeskEmailService.Api.Storage;
+using Microsoft.AspNetCore.Mvc;
+using QuestPDF.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -20,7 +21,11 @@ builder.Services.Configure<EmailOptions>(options =>
     ConfigureEmailEnvironment(builder.Configuration, options);
 });
 builder.Services.AddSingleton<IEmailSender, SmtpEmailSender>();
+builder.Services.AddSingleton<IReceiptPdfBuilder, ReceiptPdfBuilder>();
+builder.Services.AddSingleton<IInvoicePdfBuilder, InvoicePdfBuilder>();
 builder.Services.AddSingleton<ICashDeskEmailService, global::CashDeskEmailService.Api.Services.CashDeskEmailService>();
+
+QuestPDF.Settings.License = LicenseType.Community;
 
 var app = builder.Build();
 

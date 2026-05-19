@@ -12,10 +12,12 @@ namespace TradingHallERP.Api.Controllers;
 public sealed class SalesController : ControllerBase
 {
     private readonly SalesWorkflowService _salesWorkflowService;
+    private readonly IConfiguration _configuration;
 
-    public SalesController(SalesWorkflowService salesWorkflowService)
+    public SalesController(SalesWorkflowService salesWorkflowService, IConfiguration configuration)
     {
         _salesWorkflowService = salesWorkflowService;
+        _configuration = configuration;
     }
 
     [HttpPost("calculate")]
@@ -61,6 +63,28 @@ public sealed class SalesController : ControllerBase
         catch (AppException ex)
         {
             return StatusCode(ex.StatusCode, new { error = ex.Message, details = ex.Details });
+        }
+    }
+
+    [AllowAnonymous]
+    [HttpPost("cashdesk/offline-import")]
+    public async Task<ActionResult<WorkflowResult>> ImportOfflineCashDeskReceipt(
+        [FromBody] ImportOfflineCashDeskReceiptRequest request,
+        CancellationToken cancellationToken)
+    {
+        var sharedKey = Request.Headers["X-Internal-Key"].FirstOrDefault();
+        if (!string.Equals(sharedKey, _configuration["InternalApi:SharedKey"], StringComparison.Ordinal))
+        {
+            return Unauthorized(new { code = "invalid_internal_key", message = "Некорректный внутренний ключ." });
+        }
+
+        try
+        {
+            return Ok(await _salesWorkflowService.ImportOfflineCashDeskReceiptAsync(request, cancellationToken));
+        }
+        catch (AppException ex)
+        {
+            return StatusCode(ex.StatusCode, new { code = ex.Code, message = ex.Message, details = ex.Details });
         }
     }
 

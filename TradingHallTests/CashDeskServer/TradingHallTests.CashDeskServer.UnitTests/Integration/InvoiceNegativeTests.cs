@@ -34,7 +34,7 @@ public sealed class InvoiceNegativeTests
     }
 
     [Fact]
-    public async Task CreateInvoice_WhenReceiptIsPaid_ShouldReturnBadRequest()
+    public async Task CreateInvoice_WhenReceiptIsPaid_ShouldReturnOk()
     {
         using var factory = new CashDeskTestFactory();
         using var client = factory.CreateClient();
@@ -42,8 +42,7 @@ public sealed class InvoiceNegativeTests
 
         var response = await client.PostAsync($"/api/invoices/from-receipt/{paidReceiptId}", content: null);
 
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Equal("Накладную можно создать только по завершённому чеку", await AssertHelper.ReadErrorAsync(response));
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
     [Fact]

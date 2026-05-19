@@ -7,6 +7,11 @@ public sealed record WorkflowResult(
     CouponPrintDto? CouponPrint = null,
     IReadOnlyCollection<CouponPrintDto>? CouponPrints = null)
 {
+    public WorkflowResult()
+        : this(0, string.Empty, string.Empty)
+    {
+    }
+
     public IReadOnlyCollection<CouponPrintDto> CouponsToPrint
         => CouponPrints is { Count: > 0 }
             ? CouponPrints

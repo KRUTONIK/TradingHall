@@ -20,6 +20,7 @@ public sealed class ErpDbSeeder
         await _dbContext.Database.EnsureCreatedAsync(cancellationToken);
         await EnsureProductsBarcodeColumnAsync(cancellationToken);
         await EnsureGiftCertificatesTableAsync(cancellationToken);
+        await EnsureOfflineReceiptColumnsAsync(cancellationToken);
 
         if (!await _dbContext.Cashiers.AnyAsync(cancellationToken))
         {
@@ -141,6 +142,45 @@ public sealed class ErpDbSeeder
             """
             CREATE UNIQUE INDEX IF NOT EXISTS "IX_gift_certificates_Code"
             ON gift_certificates ("Code");
+            """,
+            cancellationToken);
+    }
+
+    private async Task EnsureOfflineReceiptColumnsAsync(CancellationToken cancellationToken)
+    {
+        var providerName = _dbContext.Database.ProviderName ?? string.Empty;
+        if (!_dbContext.Database.IsRelational()
+            || !providerName.Contains("Npgsql", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        await _dbContext.Database.ExecuteSqlRawAsync(
+            """
+            ALTER TABLE receipts
+            ADD COLUMN IF NOT EXISTS "IsOfflineReceipt" boolean NOT NULL DEFAULT FALSE;
+            """,
+            cancellationToken);
+
+        await _dbContext.Database.ExecuteSqlRawAsync(
+            """
+            ALTER TABLE receipts
+            ADD COLUMN IF NOT EXISTS "LoyaltyApplied" boolean NOT NULL DEFAULT TRUE;
+            """,
+            cancellationToken);
+
+        await _dbContext.Database.ExecuteSqlRawAsync(
+            """
+            ALTER TABLE receipts
+            ADD COLUMN IF NOT EXISTS "SourceLocalReceiptId" character varying(100) NULL;
+            """,
+            cancellationToken);
+
+        await _dbContext.Database.ExecuteSqlRawAsync(
+            """
+            CREATE UNIQUE INDEX IF NOT EXISTS "IX_receipts_SourceLocalReceiptId"
+            ON receipts ("SourceLocalReceiptId")
+            WHERE "SourceLocalReceiptId" IS NOT NULL;
             """,
             cancellationToken);
     }
