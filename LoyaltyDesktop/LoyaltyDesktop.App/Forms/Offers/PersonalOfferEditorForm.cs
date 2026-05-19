@@ -128,14 +128,16 @@ public partial class PersonalOfferEditorForm : Form
 
     private void UpdateNumericLimits()
     {
-        ConfigureNumericLimit(numericDiscount, FromDiscountTypeText(comboBoxDiscountType.Text));
-        ConfigureNumericLimit(numericBonus, FromBonusTypeText(comboBoxBonusType.Text));
+        ConfigureNumericLimit(numericDiscount, FromDiscountTypeText(comboBoxDiscountType.Text), isDiscount: true);
+        ConfigureNumericLimit(numericBonus, FromBonusTypeText(comboBoxBonusType.Text), isDiscount: false);
     }
 
-    private static void ConfigureNumericLimit(NumericUpDown control, string type)
+    private static void ConfigureNumericLimit(NumericUpDown control, string type, bool isDiscount)
     {
         control.Minimum = 0;
-        control.Maximum = type == "Percent" ? 100 : 1000000;
+        control.Maximum = type == "Percent"
+            ? (isDiscount ? 99.99m : 100m)
+            : 1000000m;
         if (control.Value > control.Maximum)
             control.Value = control.Maximum;
     }

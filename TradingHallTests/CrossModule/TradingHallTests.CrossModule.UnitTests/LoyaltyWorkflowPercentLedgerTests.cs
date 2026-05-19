@@ -101,7 +101,7 @@ public sealed class LoyaltyWorkflowPercentLedgerTests
     }
 
     [Fact]
-    public async Task Calculate_should_cap_total_discount_by_initial_amount()
+    public async Task Calculate_should_cap_total_discount_and_leave_minimum_payment()
     {
         await using var db = UnitTestContexts.CreateLoyaltyDb();
         SeedCustomer(db, bonusBalance: 0m);
@@ -125,9 +125,10 @@ public sealed class LoyaltyWorkflowPercentLedgerTests
         var result = await CalculateAsync(db, 300m, requestedBonuses: 50m, null,
             new[] { new SaleItemDto(1, 1m, 300m, 1) });
 
-        Assert.Equal(300m, result.DiscountAmount);
+        Assert.Equal(299m, result.DiscountAmount);
         Assert.Equal(0m, result.SpentBonuses);
-        Assert.Equal(0m, result.FinalAmount);
+        Assert.Equal(1m, result.FinalAmount);
+        Assert.Contains(result.Warnings ?? Array.Empty<string>(), x => x.Contains("минимум 1 рубль", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

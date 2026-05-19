@@ -5,6 +5,7 @@ namespace LoyaltyDesktop.Core.Validation;
 public sealed class InputValidator
 {
     private static readonly Regex PhoneRegex = new(@"^\+7\d{10}$", RegexOptions.Compiled | RegexOptions.CultureInvariant);
+    private static readonly Regex CouponCodeRegex = new(@"^[A-Z0-9][A-Z0-9_-]{3,31}$", RegexOptions.Compiled | RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
     public void ValidateLogin(string login, string password)
     {
@@ -51,6 +52,8 @@ public sealed class InputValidator
             throw new DesktopApiException("validation_failed", "Сумма чека должна быть больше нуля.");
         if (requestedBonuses < 0)
             throw new DesktopApiException("validation_failed", "Количество бонусов к списанию не может быть отрицательным.");
+        if (requestedBonuses >= initialAmount)
+            throw new DesktopApiException("validation_failed", "Нельзя списать бонусами всю сумму чека. Должен остаться минимум 1 рубль к оплате.");
         if (items.Count == 0)
             throw new DesktopApiException("validation_failed", "В чеке должна быть хотя бы одна позиция.");
         if (items.Any(x => x.ProductId <= 0 || x.Quantity <= 0 || x.Price <= 0 || x.CategoryId is <= 0))
@@ -77,9 +80,15 @@ public sealed class InputValidator
         ValidateType(offer.DiscountType, "Тип скидки", "Fixed", "Percent");
         ValidateType(offer.BonusAccrualType, "Тип бонусов", "Fixed", "Percent");
         ValidateType(offer.Applicability, "Применимость", "AllReceipt", "Product", "Category");
-        ValidateValue(offer.DiscountType, offer.DiscountValue, "Скидка");
+        ValidateDiscountValue(offer.DiscountType, offer.DiscountValue);
         ValidateValue(offer.BonusAccrualType, offer.BonusValue, "Бонусы");
         if (offer.MinReceiptAmount < 0) throw new DesktopApiException("validation_failed", "Минимальная сумма чека не может быть отрицательной.");
+        if (string.Equals(offer.DiscountType, "Fixed", StringComparison.OrdinalIgnoreCase)
+            && offer.DiscountValue > 0m
+            && offer.MinReceiptAmount <= offer.DiscountValue)
+        {
+            throw new DesktopApiException("validation_failed", $"Минимальная сумма чека должна быть больше фиксированной скидки минимум на 1 рубль. Для скидки {offer.DiscountValue:0.##} руб. укажите минимальный чек не меньше {offer.DiscountValue + 1m:0.##} руб.");
+        }
 
         var isCoupon = !string.IsNullOrWhiteSpace(offer.Code)
                        || offer.OwnerCustomerId.HasValue
@@ -87,6 +96,7 @@ public sealed class InputValidator
         if (isCoupon)
         {
             ValidateRequired(offer.Code, "Для купона нужно указать промокод.");
+            ValidateCouponCode(offer.Code!);
             if (!offer.OwnerCustomerId.HasValue && string.IsNullOrWhiteSpace(offer.OwnerCustomerPhone))
                 throw new DesktopApiException("validation_failed", "Для купона нужно указать телефон покупателя.");
             if (offer.OwnerCustomerId is <= 0)
@@ -123,11 +133,31 @@ public sealed class InputValidator
             throw new DesktopApiException("validation_failed", $"{caption}: допустимые значения — {string.Join(", ", allowed)}.");
     }
 
+    private static void ValidateDiscountValue(string type, decimal value)
+    {
+        if (string.Equals(type, "Percent", StringComparison.OrdinalIgnoreCase))
+        {
+            if (value < 0m || value >= 100m)
+                throw new DesktopApiException("validation_failed", "Скидка в процентах должна быть от 0 до 99,99. Скидка 100% запрещена, потому что чек нельзя занулять.");
+        }
+        else if (value < 0m)
+        {
+            throw new DesktopApiException("validation_failed", "Скидка не может быть отрицательной.");
+        }
+    }
+
     private static void ValidateValue(string type, decimal value, string caption)
     {
         if (type == "Percent" && (value < 0 || value > 100))
             throw new DesktopApiException("validation_failed", $"{caption} в процентах должен быть от 0 до 100.");
         if (type != "Percent" && value < 0)
             throw new DesktopApiException("validation_failed", $"{caption} не может быть отрицательным.");
+    }
+
+    private static void ValidateCouponCode(string code)
+    {
+        var trimmed = code.Trim();
+        if (trimmed.Length is < 4 or > 32 || !CouponCodeRegex.IsMatch(trimmed))
+            throw new DesktopApiException("validation_failed", "Промокод должен содержать 4–32 символа: латинские буквы, цифры, дефис или подчёркивание. Первый символ должен быть буквой или цифрой.");
     }
 }

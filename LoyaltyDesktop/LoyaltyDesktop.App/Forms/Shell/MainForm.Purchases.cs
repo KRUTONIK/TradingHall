@@ -59,6 +59,7 @@ public partial class MainForm
             CategoryId = x.CategoryId
         }).ToList();
         textBoxOperationResult.Text = "Покупка получена из очереди ERP. Выберите клиента, задайте бонусы и купон и нажмите «Рассчитать». После этого решение об оплате принимается на тестовой кассе.";
+        UpdateRequestedBonusesLimit();
         ApplyWorkflowState();
     }
 
@@ -104,14 +105,19 @@ public partial class MainForm
             _receiptStatusTimer.Stop();
             StartReceiptWatcher(_lastCalculation.ReceiptId);
             labelCurrentReceipt.Text = $"Текущий чек ERP: {_lastCalculation.ReceiptId} | статус: {_lastCalculation.Status}";
-            textBoxOperationResult.Text =
+            var calculationMessage =
                 $"Предварительный расчёт выполнен и отправлен на кассу.\r\n" +
                 $"Итог: {_lastCalculation.FinalAmount:0.##}\r\n" +
                 $"Скидка: {_lastCalculation.DiscountAmount:0.##}\r\n" +
                 $"Списано бонусов: {_lastCalculation.SpentBonuses:0.##}\r\n" +
                 $"Начислено бонусов: {_lastCalculation.EarnedBonuses:0.##}\r\n" +
-                $"Применённые предложения: {string.Join(", ", _lastCalculation.AppliedOfferIds)}\r\n" +
-                $"Ожидается решение кассы: оплата прошла или не прошла.";
+                $"Применённые предложения: {string.Join(", ", _lastCalculation.AppliedOfferIds)}\r\n";
+            if (_lastCalculation.Warnings is { Count: > 0 })
+            {
+                calculationMessage += $"Предупреждения:\r\n- {string.Join("\r\n- ", _lastCalculation.Warnings)}\r\n";
+            }
+
+            textBoxOperationResult.Text = calculationMessage + "Ожидается решение кассы: оплата прошла или не прошла.";
 
             if (_lastCalculation.TerminalInfo is not null)
                 textBoxTerminal.Text = _deviceNotificationService.ShowPurchasePreview(_lastCalculation.TerminalInfo, _lastCalculation.FinalAmount, _lastCalculation.DiscountAmount);
@@ -175,6 +181,7 @@ public partial class MainForm
         dataGridViewReceiptItems.DataSource = new List<ReceiptItemRow>();
         textBoxCouponCode.Clear();
         numericRequestedBonuses.Value = 0;
+        UpdateRequestedBonusesLimit();
         if (terminalMessage is null)
         {
             _deviceNotificationService.ClearTerminal();
@@ -381,7 +388,29 @@ public partial class MainForm
         else if (string.Equals(receipt.Status, "RolledBack", StringComparison.OrdinalIgnoreCase) || string.Equals(receipt.Status, "Failed", StringComparison.OrdinalIgnoreCase))
         {
             _receiptStatusTimer.Stop();
-            ClearPurchaseAfterWorkflow("Касса отклонила оплату. Покупка сброшена. Ожидается следующая покупка из очереди ERP.", _deviceNotificationService.ShowSuccessMessage("Оплата не прошла. Изменения по бонусам не применены."));
+            var reason = string.IsNullOrWhiteSpace(receipt.LastError)
+                ? "Причина не указана."
+                : receipt.LastError.Trim();
+            var message = string.Equals(receipt.Status, "Failed", StringComparison.OrdinalIgnoreCase)
+                ? $"Расчёт или подтверждение лояльности завершились ошибкой. Причина: {reason}\r\nПокупка сброшена. Ожидается следующая покупка из очереди ERP."
+                : $"Касса отклонила оплату. Причина: {reason}\r\nПокупка сброшена. Ожидается следующая покупка из очереди ERP.";
+            ClearPurchaseAfterWorkflow(message, _deviceNotificationService.ShowSuccessMessage($"Оплата не прошла. {reason}"));
+        }
+    }
+
+
+    private void UpdateRequestedBonusesLimit()
+    {
+        var maxByReceipt = _operationCoordinator.CurrentPurchase is null
+            ? 0m
+            : Math.Max(0m, _operationCoordinator.CurrentPurchase.InitialAmount - 1m);
+        var maxByBalance = _currentCustomer?.BonusBalance ?? maxByReceipt;
+        var max = Math.Min(maxByReceipt, maxByBalance);
+
+        numericRequestedBonuses.Maximum = Math.Max(0m, Math.Min(100000m, max));
+        if (numericRequestedBonuses.Value > numericRequestedBonuses.Maximum)
+        {
+            numericRequestedBonuses.Value = numericRequestedBonuses.Maximum;
         }
     }
 

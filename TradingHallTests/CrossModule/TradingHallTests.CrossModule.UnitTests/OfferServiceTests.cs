@@ -40,7 +40,7 @@ public sealed class OfferServiceTests
                 "AllReceipt",
                 null,
                 null,
-                100m),
+                101m),
             "manager",
             "Manager",
             CancellationToken.None);

@@ -27,6 +27,7 @@ public sealed class OfferService
         await ArchiveExpiredOffersAsync(DateTime.UtcNow, "system", "System", cancellationToken);
         var ownerCustomerId = await ResolveOwnerCustomerIdAsync(request, cancellationToken);
         var code = NormalizeCouponCode(request.Code);
+        await EnsureUniqueCouponCodeAsync(code, ignoredOfferId: null, cancellationToken);
 
         await using var transaction = await _dbContext.BeginTransactionAsync(cancellationToken);
 
@@ -82,6 +83,7 @@ public sealed class OfferService
         await ArchiveExpiredOffersAsync(DateTime.UtcNow, "system", "System", cancellationToken);
         var ownerCustomerId = await ResolveOwnerCustomerIdAsync(request, cancellationToken);
         var code = NormalizeCouponCode(request.Code);
+        await EnsureUniqueCouponCodeAsync(code, ignoredOfferId: id, cancellationToken);
 
         await using var transaction = await _dbContext.BeginTransactionAsync(cancellationToken);
 
@@ -204,6 +206,27 @@ public sealed class OfferService
             ownerPhones.GetValueOrDefault(x.OwnerCustomerId ?? 0),
             references.ProductNames.GetValueOrDefault(x.TargetProductId ?? 0),
             references.CategoryNames.GetValueOrDefault(x.TargetCategoryId ?? 0))).ToList();
+    }
+
+
+    private async Task EnsureUniqueCouponCodeAsync(string? code, int? ignoredOfferId, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(code))
+        {
+            return;
+        }
+
+        var offersWithCodes = await _dbContext.Offers
+            .Where(x => x.Code != null && x.Code != string.Empty && !x.IsDeleted)
+            .ToListAsync(cancellationToken);
+
+        var duplicate = offersWithCodes.Any(x => (!ignoredOfferId.HasValue || x.Id != ignoredOfferId.Value)
+            && string.Equals(NormalizeCouponCode(x.Code), code, StringComparison.OrdinalIgnoreCase));
+
+        if (duplicate)
+        {
+            throw new ConflictException("coupon_code_exists", $"Промокод {code} уже существует. Укажите другой промокод.");
+        }
     }
 
     private async Task<int?> ResolveOwnerCustomerIdAsync(CreateOfferRequest request, CancellationToken cancellationToken)

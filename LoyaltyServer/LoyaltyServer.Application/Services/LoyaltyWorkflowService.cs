@@ -10,6 +10,8 @@ namespace LoyaltyServer.Application.Services;
 
 public sealed class LoyaltyWorkflowService
 {
+    private const decimal MinimumPayableAmount = 1m;
+
     private readonly ILoyaltyDbContext _dbContext;
     private readonly IMessagePublisher _messagePublisher;
     private readonly ILoyaltySmsService _smsGateway;
@@ -62,33 +64,50 @@ public sealed class LoyaltyWorkflowService
         Offer? appliedCoupon = null;
         if (!string.IsNullOrWhiteSpace(command.CouponCode))
         {
-            var requestedCode = command.CouponCode.Trim();
-            var coupon = activeOffers.FirstOrDefault(x => !string.IsNullOrWhiteSpace(x.Code)
-                && x.OwnerCustomerId == customer.Id
-                && string.Equals(x.Code, requestedCode, StringComparison.OrdinalIgnoreCase));
-
-            if (coupon is null)
+            var requestedCode = NormalizeCouponCode(command.CouponCode) ?? string.Empty;
+            var allCoupons = await _dbContext.Offers
+                .Where(x => x.Code != null && x.Code != string.Empty)
+                .ToListAsync(cancellationToken);
+            var coupon = allCoupons.FirstOrDefault(x => string.Equals(NormalizeCouponCode(x.Code), requestedCode, StringComparison.OrdinalIgnoreCase));
+            var couponError = ValidateRequestedCoupon(coupon, requestedCode, customer.Id, now, command.InitialAmount, command.Items);
+            if (couponError is not null)
             {
-                await PublishFailureAsync(command.ReceiptId, correlationId, command.WorkstationCode, "coupon_not_found", "Купон не найден или недоступен покупателю.", cancellationToken);
-                return;
-            }
-
-            if (coupon.MinReceiptAmount > command.InitialAmount || !MatchesApplicability(coupon, command.Items))
-            {
-                await PublishFailureAsync(command.ReceiptId, correlationId, command.WorkstationCode, "coupon_not_applicable", "Купон не подходит для данного чека.", cancellationToken);
+                await PublishFailureAsync(command.ReceiptId, correlationId, command.WorkstationCode, "coupon_not_applicable", couponError, cancellationToken);
                 return;
             }
 
             appliedCoupon = coupon;
-            offers.Add(coupon);
+            offers.Add(coupon!);
         }
 
-        var discountAmount = RoundMoney(offers.Sum(offer => CalculateDiscountForOffer(offer, command.InitialAmount, command.Items)));
-        discountAmount = Math.Min(discountAmount, command.InitialAmount);
+        var warnings = new List<string>();
+        var rawDiscountAmount = RoundMoney(offers.Sum(offer => CalculateDiscountForOffer(offer, command.InitialAmount, command.Items)));
+        var maxDiscountAmount = MaxReducingAmount(command.InitialAmount);
+        var discountAmount = RoundMoney(Math.Min(rawDiscountAmount, maxDiscountAmount));
+        if (rawDiscountAmount > discountAmount)
+        {
+            warnings.Add($"Скидка ограничена до {discountAmount:0.##} руб., чтобы оставить минимум 1 рубль к оплате.");
+        }
 
-        var interimAmount = Math.Max(0m, command.InitialAmount - discountAmount);
-        var spentBonuses = Math.Min(command.RequestedBonuses, customer.BonusBalance);
-        spentBonuses = RoundMoney(Math.Min(spentBonuses, interimAmount));
+        var interimAmount = RoundMoney(Math.Max(0m, command.InitialAmount - discountAmount));
+        var requestedBonuses = RoundMoney(command.RequestedBonuses);
+        var bonusesAvailableByBalance = RoundMoney(Math.Min(requestedBonuses, customer.BonusBalance));
+        if (requestedBonuses > customer.BonusBalance)
+        {
+            warnings.Add($"Запрошено {requestedBonuses:0.##} бонусов, но на счёте доступно {customer.BonusBalance:0.##}. Списание ограничено доступным балансом.");
+        }
+
+        var maxBonusesByReceipt = MaxReducingAmount(interimAmount);
+        var spentBonuses = RoundMoney(Math.Min(bonusesAvailableByBalance, maxBonusesByReceipt));
+        if (requestedBonuses > 0m && bonusesAvailableByBalance > spentBonuses)
+        {
+            warnings.Add($"Списание бонусов ограничено до {spentBonuses:0.##}, чтобы оставить минимум 1 рубль к оплате.");
+        }
+
+        if (requestedBonuses > 0m && spentBonuses == 0m && interimAmount <= MinimumPayableAmount)
+        {
+            warnings.Add("Бонусы не списаны: после скидок к оплате уже осталась минимальная допустимая сумма.");
+        }
 
         var earnedBonuses = RoundMoney(offers.Sum(offer => CalculateBonusesForOffer(offer, command.InitialAmount, command.Items)));
         var finalAmount = RoundMoney(Math.Max(0m, command.InitialAmount - discountAmount - spentBonuses));
@@ -147,6 +166,12 @@ public sealed class LoyaltyWorkflowService
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
+        var terminalMessage = $"Списано {spentBonuses:0.##} бонусов, начислится {earnedBonuses:0.##}";
+        if (warnings.Count > 0)
+        {
+            terminalMessage += $". {string.Join(" ", warnings)}";
+        }
+
         var result = new CalculateReceiptResult(
             command.ReceiptId,
             "Calculated",
@@ -158,9 +183,10 @@ public sealed class LoyaltyWorkflowService
                 customer.Name,
                 customer.Phone,
                 customer.BonusBalance,
-                $"Списано {spentBonuses:0.##} бонусов, начислится {earnedBonuses:0.##}"),
+                terminalMessage),
             null,
-            offers.Select(x => x.Id).ToList());
+            offers.Select(x => x.Id).ToList(),
+            warnings);
 
         await _messagePublisher.PublishAsync(
             "loyalty.erp.events",
@@ -526,6 +552,84 @@ public sealed class LoyaltyWorkflowService
 
     private static CouponPrintDto ToCouponPrintDto(Offer offer)
         => new(offer.Code!, offer.Description ?? offer.Name, offer.EndDate);
+
+
+    private static string? ValidateRequestedCoupon(
+        Offer? coupon,
+        string requestedCode,
+        int customerId,
+        DateTime now,
+        decimal initialAmount,
+        IReadOnlyCollection<SaleItemDto> items)
+    {
+        if (coupon is null || coupon.IsDeleted)
+        {
+            return $"Промокод {requestedCode} не найден.";
+        }
+
+        if (coupon.OwnerCustomerId != customerId)
+        {
+            return $"Промокод {requestedCode} закреплён за другим покупателем.";
+        }
+
+        if (!string.Equals(coupon.StatusType, "Active", StringComparison.OrdinalIgnoreCase))
+        {
+            return $"Промокод {requestedCode} не активен или уже использован.";
+        }
+
+        if (coupon.StartDate > now)
+        {
+            return $"Промокод {requestedCode} ещё не действует. Начало действия: {coupon.StartDate:dd.MM.yyyy HH:mm}.";
+        }
+
+        if (coupon.EndDate < now)
+        {
+            return $"Промокод {requestedCode} истёк {coupon.EndDate:dd.MM.yyyy HH:mm}.";
+        }
+
+        if (coupon.MinReceiptAmount > initialAmount)
+        {
+            return $"Промокод {requestedCode} не применим: минимальная сумма чека {coupon.MinReceiptAmount:0.##} руб., текущая сумма {initialAmount:0.##} руб.";
+        }
+
+        if (string.Equals(coupon.Applicability, "Product", StringComparison.OrdinalIgnoreCase)
+            && !items.Any(x => coupon.TargetProductId.HasValue && x.ProductId == coupon.TargetProductId.Value))
+        {
+            return $"Промокод {requestedCode} не применим: в чеке нет товара №{coupon.TargetProductId}.";
+        }
+
+        if (string.Equals(coupon.Applicability, "Category", StringComparison.OrdinalIgnoreCase)
+            && !items.Any(x => coupon.TargetCategoryId.HasValue && x.CategoryId == coupon.TargetCategoryId.Value))
+        {
+            return $"Промокод {requestedCode} не применим: в чеке нет товаров категории №{coupon.TargetCategoryId}.";
+        }
+
+        var applicableBase = GetApplicableBaseAmount(coupon, initialAmount, items);
+        if (applicableBase <= 0m)
+        {
+            return $"Промокод {requestedCode} не применим к товарам в этом чеке.";
+        }
+
+        if (string.Equals(coupon.DiscountType, "Fixed", StringComparison.OrdinalIgnoreCase)
+            && coupon.DiscountValue >= applicableBase)
+        {
+            return $"Промокод {requestedCode} не применим: фиксированная скидка {coupon.DiscountValue:0.##} руб. не может полностью закрыть применимую сумму {applicableBase:0.##} руб. Должен остаться минимум 1 рубль к оплате.";
+        }
+
+        var discount = CalculateDiscountForOffer(coupon, initialAmount, items);
+        if (discount <= 0m && coupon.DiscountValue > 0m)
+        {
+            return $"Промокод {requestedCode} не дал скидку для этой покупки.";
+        }
+
+        return null;
+    }
+
+    private static decimal MaxReducingAmount(decimal amount)
+        => amount <= MinimumPayableAmount ? 0m : RoundMoney(amount - MinimumPayableAmount);
+
+    private static string? NormalizeCouponCode(string? code)
+        => string.IsNullOrWhiteSpace(code) ? null : code.Trim().ToUpperInvariant();
 
     private void AddBonusOperation(
         int customerId,

@@ -29,7 +29,8 @@ public sealed class CalculationNotificationPublisher
             result.AppliedOfferIds,
             result.CouponPrint,
             result.TerminalInfo,
-            DateTime.UtcNow);
+            DateTime.UtcNow,
+            result.Warnings);
 
         return Task.Run(() => PublishCore(payload), cancellationToken);
     }
