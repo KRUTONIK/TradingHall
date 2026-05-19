@@ -12,7 +12,7 @@ public sealed class LoyaltySettingsServiceTests
         var api = new FakeOffersApiClient();
         var service = new LoyaltySettingsService(api, new FakeReferenceDataApiClient(), session, new RoleAccessService());
 
-        var saved = await service.SaveOfferAsync(new PersonalOfferModel(0, "Active", "VIP", 1, "VIP", "desc", DateTime.UtcNow, DateTime.UtcNow.AddDays(10), "Percent", 5, "Fixed", 0, "AllReceipt", null, null, 0), CancellationToken.None);
+        var saved = await service.SaveOfferAsync(new PersonalOfferModel(0, "Active", "VIP1", 1, "VIP", "desc", DateTime.UtcNow, DateTime.UtcNow.AddDays(10), "Percent", 5, "Fixed", 0, "AllReceipt", null, null, 0), CancellationToken.None);
 
         Assert.True(saved.Id > 0);
         Assert.Contains(api.Offers, x => x.Id == saved.Id);

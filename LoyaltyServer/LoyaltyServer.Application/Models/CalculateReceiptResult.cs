@@ -9,4 +9,5 @@ public sealed record CalculateReceiptResult(
     decimal DiscountAmount,
     TerminalInfoDto? TerminalInfo,
     CouponPrintDto? CouponPrint,
-    IReadOnlyCollection<int> AppliedOfferIds);
+    IReadOnlyCollection<int> AppliedOfferIds,
+    IReadOnlyCollection<string>? Warnings = null);

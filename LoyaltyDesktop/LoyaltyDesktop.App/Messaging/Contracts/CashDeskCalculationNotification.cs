@@ -16,4 +16,5 @@ public sealed record CashDeskCalculationNotification(
     IReadOnlyCollection<int> AppliedOfferIds,
     CouponModel? CouponPrint,
     TerminalInfoModel? TerminalInfo,
-    DateTime CreatedAtUtc);
+    DateTime CreatedAtUtc,
+    IReadOnlyCollection<string>? Warnings = null);

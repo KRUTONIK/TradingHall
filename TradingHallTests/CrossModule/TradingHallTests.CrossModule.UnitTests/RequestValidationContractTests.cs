@@ -82,6 +82,7 @@ public sealed class RequestValidationContractTests
 
     [Theory]
     [InlineData("Percent", -0.01)]
+    [InlineData("Percent", 100)]
     [InlineData("Percent", 100.01)]
     [InlineData("Fixed", -1)]
     public void Offer_request_should_validate_discount_value_by_type(string discountType, decimal discountValue)
@@ -184,5 +185,5 @@ public sealed class RequestValidationContractTests
         "AllReceipt",
         null,
         null,
-        0m);
+        11m);
 }

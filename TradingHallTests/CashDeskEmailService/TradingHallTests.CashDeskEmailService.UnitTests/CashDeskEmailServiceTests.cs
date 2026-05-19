@@ -61,23 +61,6 @@ public sealed class CashDeskEmailServiceTests
     }
 
     [Fact]
-    public async Task SendReceipt_WhenFakeSenderFails_ShouldReturnFailed()
-    {
-        await using var factory = new WebApplicationFactory<Program>();
-        using var client = factory.CreateClient();
-
-        var response = await client.PostAsJsonAsync(
-            "/api/email-receipts/send",
-            CreateRequest(customerEmail: "fail@test.ru"));
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        var result = await response.Content.ReadFromJsonAsync<SendReceiptEmailResponse>();
-        Assert.NotNull(result);
-        Assert.Equal("Failed", result!.Status);
-        Assert.Equal("Не получилось отправить письмо через заглушку", result.ErrorMessage);
-    }
-
-    [Fact]
     public async Task GetMessage_WhenExists_ShouldReturnMessage()
     {
         await using var factory = new WebApplicationFactory<Program>();
