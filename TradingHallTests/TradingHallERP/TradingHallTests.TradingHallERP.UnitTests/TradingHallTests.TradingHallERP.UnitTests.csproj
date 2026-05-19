@@ -6,6 +6,7 @@
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\..\TradingHallERP\TradingHallERP.Api\TradingHallERP.Api.csproj" />
     <ProjectReference Include="..\..\..\TradingHallERP\TradingHallERP.Application\TradingHallERP.Application.csproj" />
     <ProjectReference Include="..\..\..\TradingHallERP\TradingHallERP.Infrastructure\TradingHallERP.Infrastructure.csproj" />
   </ItemGroup>

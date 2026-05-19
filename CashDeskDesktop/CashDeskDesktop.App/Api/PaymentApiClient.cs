@@ -29,4 +29,24 @@ public sealed class PaymentApiClient
             },
             cancellationToken);
     }
+
+    public Task<CreateCardPaymentResponse> CreateCardPaymentAsync(
+        string localReceiptId,
+        decimal amount,
+        CancellationToken cancellationToken = default)
+    {
+        return _api.PostAsync<CreateCardPaymentResponse>(
+            $"/api/cash/receipts/{Uri.EscapeDataString(localReceiptId)}/payments/card/create",
+            new CreateCardPaymentRequest { Amount = amount },
+            cancellationToken);
+    }
+
+    public Task<CardPaymentStatusResponse> GetCardPaymentStatusAsync(
+        string paymentId,
+        CancellationToken cancellationToken = default)
+    {
+        return _api.GetAsync<CardPaymentStatusResponse>(
+            $"/api/cash/payments/{Uri.EscapeDataString(paymentId)}/status",
+            cancellationToken);
+    }
 }

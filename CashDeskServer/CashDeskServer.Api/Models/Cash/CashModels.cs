@@ -42,6 +42,8 @@ public sealed record PayReceiptRequest(
     decimal Amount,
     string? CertificateCode = null);
 
+public sealed record CreateCardPaymentRequest(decimal Amount);
+
 public sealed record ConfirmPaidRequest(string LocalReceiptId);
 
 public sealed record ConfirmReceiptRequest(string? LocalReceiptId, int? ReceiptId);
@@ -102,7 +104,34 @@ public sealed record SendReceiptToErpResponse(
 
 public sealed record CreateDraftReceiptResponse(string LocalReceiptId, LocalReceipt Receipt);
 
-public sealed record PayReceiptResponse(LocalReceipt Receipt, string Message);
+public sealed record PayReceiptResponse(
+    LocalReceipt Receipt,
+    string Message,
+    decimal CreditedAmount = 0m,
+    decimal ReceivedAmount = 0m,
+    decimal ChangeAmount = 0m,
+    decimal RemainingAmountAfterPayment = 0m,
+    decimal BurnedAmount = 0m);
+
+public sealed record CreateCardPaymentResponse(
+    string PaymentId,
+    string Provider,
+    string ProviderSessionId,
+    string Status,
+    decimal Amount,
+    string Currency,
+    string CheckoutUrl)
+{
+    public string ConfirmationUrl => CheckoutUrl;
+}
+
+public sealed record CardPaymentStatusResponse(
+    string PaymentId,
+    string Provider,
+    string Status,
+    bool Paid,
+    string Message,
+    LocalReceipt? Receipt = null);
 
 public sealed record ConfirmReceiptResponse(LocalReceipt Receipt, WorkflowResult ErpResult);
 
@@ -166,7 +195,27 @@ public sealed record LocalReceiptPaymentDto(
     string PaymentType,
     string? CertificateCode,
     decimal Amount,
+    decimal? ReceivedAmount,
+    decimal? ChangeAmount,
+    decimal? BurnedAmount,
+    string? ExternalProvider,
+    string? ExternalPaymentId,
     DateTime PaidAt);
+
+public sealed record ExternalPaymentDto(
+    int Id,
+    string LocalReceiptId,
+    string Provider,
+    string ProviderPaymentId,
+    string? ProviderPaymentIntentId,
+    string Status,
+    decimal Amount,
+    string Currency,
+    string? ConfirmationUrl,
+    DateTime CreatedAt,
+    DateTime UpdatedAt,
+    DateTime? PaidAt,
+    string? LastError);
 
 public sealed record GiftCertificateDto(
     int Id,
@@ -186,6 +235,8 @@ public sealed record ValidateGiftCertificateResponse(
     decimal Balance,
     string Status,
     decimal Amount,
+    decimal CreditedAmount,
+    decimal WillBurnAmount,
     bool IsValid,
     string Message);
 

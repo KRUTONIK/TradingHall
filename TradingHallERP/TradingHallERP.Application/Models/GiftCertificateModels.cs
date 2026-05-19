@@ -18,6 +18,8 @@ public sealed record ValidateGiftCertificateResponse(
     decimal Balance,
     string Status,
     decimal Amount,
+    decimal CreditedAmount,
+    decimal WillBurnAmount,
     bool IsValid,
     string Message);
 

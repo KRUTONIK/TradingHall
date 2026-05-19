@@ -75,6 +75,16 @@ services:
     environment:
       ASPNETCORE_ENVIRONMENT: "${ASPNETCORE_ENVIRONMENT:-Development}"
       ASPNETCORE_URLS: "http://+:8080"
+      EMAIL_ENABLED: "${EMAIL_ENABLED:-true}"
+      EMAIL_SMTP_HOST: "${EMAIL_SMTP_HOST:-}"
+      EMAIL_SMTP_PORT: "${EMAIL_SMTP_PORT:-587}"
+      EMAIL_SECURE_SOCKET_OPTION: "${EMAIL_SECURE_SOCKET_OPTION:-}"
+      EMAIL_USE_SSL: "${EMAIL_USE_SSL:-true}"
+      EMAIL_USERNAME: "${EMAIL_USERNAME:-}"
+      EMAIL_PASSWORD: "${EMAIL_PASSWORD:-}"
+      EMAIL_FROM_EMAIL: "${EMAIL_FROM_EMAIL:-}"
+      EMAIL_FROM_NAME: "${EMAIL_FROM_NAME:-CashDesk}"
+      EMAIL_TIMEOUT_SECONDS: "${EMAIL_TIMEOUT_SECONDS:-15}"
     ports:
       - "${EMAIL_HTTP_PORT:-8085}:8080"
     networks:
@@ -154,6 +164,11 @@ services:
       RabbitMq__Password: "${RABBITMQ_PASSWORD:-guest}"
       RabbitMq__ReceiptUpdatesExchange: "${RABBITMQ_RECEIPT_UPDATES_EXCHANGE:-erp.cashdesk.receipts}"
       RabbitMq__ReceiptUpdatesRoutingKey: "${RABBITMQ_RECEIPT_UPDATES_ROUTING_KEY:-receipt.updated}"
+      Stripe__Enabled: "${STRIPE_ENABLED:-false}"
+      Stripe__SecretKey: "${STRIPE_SECRET_KEY:-}"
+      Stripe__Currency: "${STRIPE_CURRENCY:-rub}"
+      Stripe__SuccessUrl: "${STRIPE_SUCCESS_URL:-http://localhost:8083/api/payments/stripe/success?session_id={CHECKOUT_SESSION_ID}}"
+      Stripe__CancelUrl: "${STRIPE_CANCEL_URL:-http://localhost:8083/api/payments/stripe/cancel?session_id={CHECKOUT_SESSION_ID}}"
       ConnectionStrings__CashDeskLocalDb: "${CASHDESK_SQLITE_CONNECTION_STRING:-Data Source=/app/data/cashdesk-local.db}"
     depends_on:
       erp-api:

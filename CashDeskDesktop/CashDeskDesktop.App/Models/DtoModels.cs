@@ -100,6 +100,11 @@ public sealed class LocalReceiptPaymentDto
     public string PaymentType { get; set; } = string.Empty;
     public string? CertificateCode { get; set; }
     public decimal Amount { get; set; }
+    public decimal? ReceivedAmount { get; set; }
+    public decimal? ChangeAmount { get; set; }
+    public decimal? BurnedAmount { get; set; }
+    public string? ExternalProvider { get; set; }
+    public string? ExternalPaymentId { get; set; }
     public DateTime PaidAt { get; set; }
 }
 
@@ -143,6 +148,14 @@ public sealed class AddItemByBarcodeRequest
 public sealed class UpdateItemQuantityRequest
 {
     public decimal Quantity { get; set; }
+}
+
+public sealed class ErpProductDto
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+    public decimal Price { get; set; }
+    public string? Barcode { get; set; }
 }
 
 public sealed class CalculateReceiptResponse
@@ -201,6 +214,38 @@ public sealed class PayReceiptResponse
 {
     public LocalReceiptDto Receipt { get; set; } = new();
     public string Message { get; set; } = string.Empty;
+    public decimal CreditedAmount { get; set; }
+    public decimal ReceivedAmount { get; set; }
+    public decimal ChangeAmount { get; set; }
+    public decimal RemainingAmountAfterPayment { get; set; }
+    public decimal BurnedAmount { get; set; }
+}
+
+public sealed class CreateCardPaymentRequest
+{
+    public decimal Amount { get; set; }
+}
+
+public sealed class CreateCardPaymentResponse
+{
+    public string PaymentId { get; set; } = string.Empty;
+    public string Provider { get; set; } = string.Empty;
+    public string ProviderSessionId { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
+    public decimal Amount { get; set; }
+    public string Currency { get; set; } = "rub";
+    public string CheckoutUrl { get; set; } = string.Empty;
+    public string ConfirmationUrl { get; set; } = string.Empty;
+}
+
+public sealed class CardPaymentStatusResponse
+{
+    public string PaymentId { get; set; } = string.Empty;
+    public string Provider { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
+    public bool Paid { get; set; }
+    public string Message { get; set; } = string.Empty;
+    public LocalReceiptDto? Receipt { get; set; }
 }
 
 public sealed class CancelReceiptResponse

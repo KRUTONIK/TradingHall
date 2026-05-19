@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using CashDeskDesktop.App.Api;
 using CashDeskDesktop.App.Models;
+using CashDeskDesktop.App.Services.Printing;
 
 namespace CashDeskDesktop.App.Forms;
 
@@ -14,13 +15,22 @@ public enum SaleCompletedAction
 public sealed class SaleCompletedForm : Form
 {
     private readonly CashDeskApiClient _api;
+    private readonly IReceiptPrinterService _printerService;
+    private readonly PrinterSettingsOptions _printerSettings;
     private readonly Label _statusLabel = new();
     private readonly Label _fiscalLabel = new();
     private readonly RichTextBox _resultBox = new();
 
-    public SaleCompletedForm(CashDeskApiClient api, LocalReceiptDto receipt, ConfirmReceiptResponse? confirmResponse)
+    public SaleCompletedForm(
+        CashDeskApiClient api,
+        LocalReceiptDto receipt,
+        ConfirmReceiptResponse? confirmResponse,
+        IReceiptPrinterService printerService,
+        PrinterSettingsOptions printerSettings)
     {
         _api = api;
+        _printerService = printerService;
+        _printerSettings = printerSettings;
         UpdatedReceipt = receipt;
         ConfirmResponse = confirmResponse;
 
@@ -119,6 +129,14 @@ public sealed class SaleCompletedForm : Form
     private async Task PrintReceiptAsync()
     {
         var response = await _api.Fiscal.PrintAsync(UpdatedReceipt.LocalReceiptId);
+        ShowPdfPrinterWarningIfNeeded();
+        await _printerService.PrintReceiptAsync(
+            ReceiptPrintModelFactory.FromReceipt(UpdatedReceipt),
+            _printerSettings.GetPrinterName(),
+            CancellationToken.None);
+
+        MessageBox.Show("Чек отправлен в очередь печати", "Печать", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
         using var form = new ResultTextForm(
             "Кассовый чек",
             string.IsNullOrWhiteSpace(response.ReceiptText)
@@ -131,12 +149,33 @@ public sealed class SaleCompletedForm : Form
     {
         var invoice = await _api.Invoice.CreateFromReceiptAsync(UpdatedReceipt.LocalReceiptId);
         var print = await _api.Invoice.PrintAsync(invoice.Invoice.InvoiceNumber);
+        ShowPdfPrinterWarningIfNeeded();
+        await _printerService.PrintInvoiceAsync(
+            new InvoicePrintModel
+            {
+                InvoiceNumber = invoice.Invoice.InvoiceNumber,
+                InvoiceText = print.InvoiceText
+            },
+            _printerSettings.GetPrinterName(),
+            CancellationToken.None);
+
+        MessageBox.Show("Накладная отправлена в очередь печати", "Печать", MessageBoxButtons.OK, MessageBoxIcon.Information);
+
         using var form = new ResultTextForm(
             "Товарная накладная",
             string.IsNullOrWhiteSpace(print.InvoiceText)
                 ? CashDeskApiClient.ToPrettyText(print)
                 : print.InvoiceText);
         form.ShowDialog(this);
+    }
+
+    private void ShowPdfPrinterWarningIfNeeded()
+    {
+        var warning = WindowsReceiptPrinterService.GetPrinterWarning(_printerSettings.GetPrinterNameForWarning());
+        if (!string.IsNullOrWhiteSpace(warning))
+        {
+            MessageBox.Show(warning, "Печать", MessageBoxButtons.OK, MessageBoxIcon.Information);
+        }
     }
 
     private async Task SendEmailAsync()
@@ -242,6 +281,10 @@ public sealed class SaleCompletedForm : Form
             await action();
         }
         catch (ApiException ex)
+        {
+            MessageBox.Show(ex.Message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+        }
+        catch (InvalidOperationException ex)
         {
             MessageBox.Show(ex.Message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }

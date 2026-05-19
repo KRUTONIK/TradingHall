@@ -262,3 +262,18 @@ docker compose --env-file .env.local-network -p tradinghall-erp -f compose.erp.y
 4. Проверьте, что `LoyaltyDesktop` смотрит на `http://IP_ПЕРВОГО_УСТРОЙСТВА:8082/` и RabbitMQ host равен IP серверной машины.
 5. Убедитесь, что `WorkstationCode` одинаковый в обоих desktop-конфигах.
 6. После запуска `LoyaltyDesktop` в RabbitMQ должна появиться очередь вида `desktop.receipts.WS-TEST-01`.
+## Проверка ERP Docker image
+
+Если ERP падал с ошибкой пустого `TradingHallERP.Api.runtimeconfig.json`, пересоберите image без кэша. Dockerfile ERP должен копировать в final image только результат `dotnet publish`; runtimeconfig не создаётся вручную и не перетирается пустым файлом.
+
+```cmd
+docker compose -f docker-compose.stack.yml build --no-cache erp-api
+docker compose -f docker-compose.stack.yml up -d erp-api
+docker logs trading-hall-erp-api --tail 100
+```
+
+После запуска откройте Swagger:
+
+```text
+http://localhost:8081/swagger
+```

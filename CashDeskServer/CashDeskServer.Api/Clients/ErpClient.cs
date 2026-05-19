@@ -12,14 +12,6 @@ namespace CashDeskServer.Api.Clients;
 public sealed class ErpClient
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
-    private static readonly IReadOnlyDictionary<string, int> DemoBarcodeMap = new Dictionary<string, int>
-    {
-        ["4600000000010"] = 1,
-        ["4600000000027"] = 2,
-        ["4600000000034"] = 3,
-        ["4600000000041"] = 4
-    };
-
     private readonly HttpClient _httpClient;
     private readonly ILogger<ErpClient> _logger;
 
@@ -109,26 +101,21 @@ public sealed class ErpClient
         string token,
         CancellationToken cancellationToken)
     {
-        var products = await GetProductsAsync(token, cancellationToken);
-        var product = products.FirstOrDefault(x =>
-            string.Equals(x.Barcode, barcode, StringComparison.OrdinalIgnoreCase));
+        using var request = new HttpRequestMessage(
+            HttpMethod.Get,
+            $"/api/products/by-barcode/{Uri.EscapeDataString(barcode)}");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        if (product is not null)
-        {
-            return product;
-        }
-
-        // В текущей демо-ERP у товара пока нет поля barcode.
-        // Когда ERP начнёт отдавать штрихкод, этот временный маппинг можно удалить.
-        if (!DemoBarcodeMap.TryGetValue(barcode, out var productId))
+        using var response = await SendAsync(request, "Не получилось получить товар из ERP", cancellationToken);
+        if ((int)response.StatusCode == StatusCodes.Status404NotFound)
         {
             return null;
         }
 
-        product = products.FirstOrDefault(x => x.Id == productId);
-        return product is null
-            ? null
-            : product with { Barcode = barcode };
+        return await ReadResponseAsync<ErpProductDto>(
+            response,
+            "Не получилось получить товар из ERP",
+            cancellationToken);
     }
 
     public async Task<WorkflowResult> ConfirmAsync(

@@ -213,6 +213,56 @@ public sealed class ErpSalesWorkflowAdditionalEdgeTests
     }
 
     [Fact]
+    public async Task Confirm_should_redeem_gift_certificate_only_after_successful_confirmation()
+    {
+        await using var db = UnitTestContexts.CreateErpDb();
+        db.Receipts.Add(new Receipt { Id = 90, Status = "Calculated", DeviceCode = "POS-01", InitialAmount = 700m, FinalAmount = 700m, RequestedBonuses = 0m, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow });
+        db.GiftCertificates.Add(new GiftCertificate { Code = "CERT-1000", InitialAmount = 1000m, Balance = 1000m, Status = "Active", CreatedAt = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+        var service = new SalesWorkflowService(db, new FakeErpMessagePublisher(), new ImmediateRequestCoordinator(new WorkflowResult(90, "Confirmed", "ok")));
+
+        await service.ConfirmAsync(
+            new ConfirmReceiptRequest(
+                90,
+                "WS-01",
+                Payments: new[]
+                {
+                    new ConfirmReceiptPaymentDto("GiftCertificate", 700m, DateTime.UtcNow, "CERT-1000")
+                }),
+            CancellationToken.None);
+
+        var certificate = db.GiftCertificates.Single();
+        Assert.Equal("Used", certificate.Status);
+        Assert.Equal(0m, certificate.Balance);
+        Assert.NotNull(certificate.UsedAt);
+    }
+
+    [Fact]
+    public async Task Confirm_should_not_redeem_gift_certificate_when_confirmation_failed()
+    {
+        await using var db = UnitTestContexts.CreateErpDb();
+        db.Receipts.Add(new Receipt { Id = 92, Status = "Calculated", DeviceCode = "POS-01", InitialAmount = 700m, FinalAmount = 700m, RequestedBonuses = 0m, CreatedAt = DateTime.UtcNow, UpdatedAt = DateTime.UtcNow });
+        db.GiftCertificates.Add(new GiftCertificate { Code = "CERT-1000", InitialAmount = 1000m, Balance = 1000m, Status = "Active", CreatedAt = DateTime.UtcNow });
+        await db.SaveChangesAsync();
+        var service = new SalesWorkflowService(db, new FakeErpMessagePublisher(), new ImmediateRequestCoordinator(new WorkflowResult(92, "Rejected", "not confirmed")));
+
+        await service.ConfirmAsync(
+            new ConfirmReceiptRequest(
+                92,
+                "WS-01",
+                Payments: new[]
+                {
+                    new ConfirmReceiptPaymentDto("GiftCertificate", 700m, DateTime.UtcNow, "CERT-1000")
+                }),
+            CancellationToken.None);
+
+        var certificate = db.GiftCertificates.Single();
+        Assert.Equal("Active", certificate.Status);
+        Assert.Equal(1000m, certificate.Balance);
+        Assert.Null(certificate.UsedAt);
+    }
+
+    [Fact]
     public async Task Rollback_should_publish_reason_and_trim_custom_correlation_id()
     {
         await using var db = UnitTestContexts.CreateErpDb();

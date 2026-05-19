@@ -41,12 +41,19 @@ public sealed class GiftCertificateService
         CancellationToken cancellationToken)
     {
         var certificate = await GetValidCertificateAsync(request.Code, request.Amount, cancellationToken);
+        var creditedAmount = Math.Min(certificate.Balance, request.Amount);
+        var willBurnAmount = Math.Max(0m, certificate.Balance - creditedAmount);
+        var message = willBurnAmount > 0
+            ? "Остаток сертификата сгорит после подтверждения чека"
+            : "Сертификат доступен для оплаты";
 
         _logger.LogInformation(
-            "Сертификат проверен: code={Code}, amount={Amount}, balance={Balance}, status={Status}",
+            "Сертификат проверен: code={Code}, amount={Amount}, balance={Balance}, creditedAmount={CreditedAmount}, willBurnAmount={WillBurnAmount}, status={Status}",
             certificate.Code,
             request.Amount,
             certificate.Balance,
+            creditedAmount,
+            willBurnAmount,
             certificate.Status);
 
         return new ValidateGiftCertificateResponse(
@@ -55,8 +62,10 @@ public sealed class GiftCertificateService
             certificate.Balance,
             certificate.Status,
             request.Amount,
+            creditedAmount,
+            willBurnAmount,
             true,
-            "Сертификат доступен для оплаты");
+            message);
     }
 
     public async Task<GiftCertificateDto> RedeemAsync(
@@ -65,14 +74,10 @@ public sealed class GiftCertificateService
     {
         var certificate = await GetValidCertificateAsync(request.Code, request.Amount, cancellationToken);
 
-        certificate.Balance -= request.Amount;
         certificate.LastReceiptId = string.IsNullOrWhiteSpace(request.ReceiptId) ? null : request.ReceiptId.Trim();
-        if (certificate.Balance <= 0)
-        {
-            certificate.Balance = 0;
-            certificate.Status = "Used";
-            certificate.UsedAt = DateTime.UtcNow;
-        }
+        certificate.Balance = 0;
+        certificate.Status = "Used";
+        certificate.UsedAt = DateTime.UtcNow;
 
         await _dbContext.SaveChangesAsync(cancellationToken);
 
@@ -106,19 +111,19 @@ public sealed class GiftCertificateService
             throw new ValidationExceptionEx("Сертификат не найден");
         }
 
+        if (string.Equals(certificate.Status, "Used", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new ValidationExceptionEx("Сертификат уже использован");
+        }
+
         if (!string.Equals(certificate.Status, "Active", StringComparison.OrdinalIgnoreCase))
         {
-            throw new ValidationExceptionEx("Сертификат не активен");
+            throw new ValidationExceptionEx("Сертификат заблокирован");
         }
 
         if (certificate.Balance <= 0)
         {
             throw new ValidationExceptionEx("Сертификат уже использован");
-        }
-
-        if (certificate.Balance < amount)
-        {
-            throw new ValidationExceptionEx("Недостаточно средств на сертификате");
         }
 
         return certificate;

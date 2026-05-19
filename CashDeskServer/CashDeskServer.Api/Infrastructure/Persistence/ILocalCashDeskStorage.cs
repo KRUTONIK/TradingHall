@@ -84,6 +84,39 @@ public interface ILocalCashDeskStorage
         string paymentType,
         decimal amount,
         string? certificateCode,
+        decimal? receivedAmount,
+        decimal? changeAmount,
+        decimal? burnedAmount,
+        CancellationToken cancellationToken);
+    Task<LocalReceipt> UpdateReceiptPaymentAsync(
+        string localReceiptId,
+        string paymentType,
+        decimal amount,
+        string? certificateCode,
+        decimal? receivedAmount,
+        decimal? changeAmount,
+        decimal? burnedAmount,
+        string? externalProvider,
+        string? externalPaymentId,
+        CancellationToken cancellationToken);
+    Task<ExternalPaymentDto> AddExternalPaymentAsync(
+        string localReceiptId,
+        string provider,
+        string providerPaymentId,
+        string? providerPaymentIntentId,
+        string status,
+        decimal amount,
+        string currency,
+        string? confirmationUrl,
+        string? lastError,
+        CancellationToken cancellationToken);
+    Task<ExternalPaymentDto?> GetExternalPaymentAsync(string paymentId, CancellationToken cancellationToken);
+    Task<ExternalPaymentDto> UpdateExternalPaymentStatusAsync(
+        string providerPaymentId,
+        string? providerPaymentIntentId,
+        string status,
+        DateTime? paidAt,
+        string? lastError,
         CancellationToken cancellationToken);
     Task<LocalReceipt> CancelReceiptAsync(string localReceiptId, CancellationToken cancellationToken);
     Task<LocalReceipt> MarkReceiptConfirmedAsync(string localReceiptId, CancellationToken cancellationToken);

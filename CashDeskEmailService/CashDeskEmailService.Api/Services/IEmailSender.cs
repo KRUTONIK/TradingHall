@@ -4,5 +4,5 @@ namespace CashDeskEmailService.Api.Services;
 
 public interface IEmailSender
 {
-    Task SendAsync(EmailMessage message, CancellationToken cancellationToken);
+    Task<EmailSendResult> SendAsync(EmailMessage message, CancellationToken cancellationToken);
 }
