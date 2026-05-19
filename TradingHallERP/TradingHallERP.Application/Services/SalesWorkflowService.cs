@@ -357,6 +357,106 @@ public sealed class SalesWorkflowService
         ImportOfflineCashDeskReceiptRequest request,
         CancellationToken cancellationToken)
     {
+        LogOfflineImportRequest(request);
+        ValidateOfflineImportRequest(request);
+
+        var workstation = await _dbContext.Workstations
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.WorkstationCode == request.WorkstationCode, cancellationToken);
+
+        if (workstation is null || !workstation.CashdeskAttached)
+        {
+            throw new ConflictException("workstation_not_ready", "Рабочее место кассы ещё не привязано.");
+        }
+
+        var existing = await FindExistingOfflineReceiptAsync(request, cancellationToken);
+        if (existing is not null)
+        {
+            return new WorkflowResult
+            {
+                ReceiptId = existing.Id,
+                Status = "ImportedOffline",
+                Message = "Offline-чек уже импортирован"
+            };
+        }
+
+        var resolvedItems = await ResolveOfflineImportItemsAsync(request.Items, cancellationToken);
+        ValidateOfflineImportAmounts(request, resolvedItems);
+        ValidateOfflineImportPayments(request);
+
+        var now = DateTime.UtcNow;
+        var finalAmount = request.FinalAmount > 0 ? request.FinalAmount : request.InitialAmount;
+        var paidAt = request.PaidAt
+            ?? request.Payments?.OrderByDescending(x => x.PaidAt).FirstOrDefault()?.PaidAt
+            ?? now;
+        var payments = BuildOfflineReceiptPayments(request, paidAt);
+        var correlationId = string.IsNullOrWhiteSpace(request.CorrelationId)
+            ? $"offline-{request.LocalReceiptId ?? Guid.NewGuid().ToString("N")}"
+            : request.CorrelationId.Trim();
+        var receipt = new Receipt
+        {
+            Status = "ImportedOffline",
+            DeviceCode = request.DeviceCode,
+            InitialAmount = request.InitialAmount,
+            FinalAmount = finalAmount,
+            RequestedBonuses = 0m,
+            CustomerPhoneSnapshot = string.IsNullOrWhiteSpace(request.CustomerPhone) ? null : request.CustomerPhone.Trim(),
+            CreatedAt = request.CreatedAt ?? paidAt,
+            UpdatedAt = now,
+            IsOfflineReceipt = true,
+            LoyaltyApplied = false,
+            SourceLocalReceiptId = string.IsNullOrWhiteSpace(request.LocalReceiptId) ? null : request.LocalReceiptId.Trim(),
+            Items = resolvedItems.Select(x => new ReceiptItem
+            {
+                ProductId = x.ResolvedProductId,
+                Quantity = x.Quantity,
+                Price = x.Price
+            }).ToList(),
+            Payments = payments
+        };
+
+        _dbContext.Receipts.Add(receipt);
+        try
+        {
+            await _dbContext.SaveChangesAsync(cancellationToken);
+
+            _dbContext.ReceiptWorkflowStates.Add(new ReceiptWorkflowState
+            {
+                ReceiptId = receipt.Id,
+                State = "ImportedOffline",
+                CorrelationId = correlationId,
+                WorkstationCode = request.WorkstationCode,
+                LastError = null,
+                UpdatedAt = DateTime.UtcNow
+            });
+
+            await _dbContext.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException ex)
+        {
+            _logger.LogError(
+                ex,
+                "Failed to save offline receipt import: localReceiptId={LocalReceiptId}, workstationCode={WorkstationCode}, correlationId={CorrelationId}",
+                request.LocalReceiptId,
+                request.WorkstationCode,
+                correlationId);
+            throw new ValidationExceptionEx(
+                "Не удалось сохранить offline-чек в ERP",
+                new Dictionary<string, object?> { ["details"] = ex.InnerException?.Message ?? ex.Message });
+        }
+
+        return new WorkflowResult
+        {
+            ReceiptId = receipt.Id,
+            Status = "ImportedOffline",
+            Message = "Offline-чек импортирован"
+        };
+    }
+
+    private async Task<WorkflowResult> ImportOfflineCashDeskReceiptLegacyAsync(
+        ImportOfflineCashDeskReceiptRequest request,
+        CancellationToken cancellationToken)
+    {
         ValidateCashDeskSubmit(new SubmitCashDeskReceiptRequest(
             request.DeviceCode,
             request.InitialAmount,
@@ -465,6 +565,281 @@ public sealed class SalesWorkflowService
             Message = "Offline-чек импортирован"
         };
     }
+
+    private async Task<Receipt?> FindExistingOfflineReceiptAsync(
+        ImportOfflineCashDeskReceiptRequest request,
+        CancellationToken cancellationToken)
+    {
+        if (!string.IsNullOrWhiteSpace(request.LocalReceiptId))
+        {
+            var localReceiptId = request.LocalReceiptId.Trim();
+            var existing = await _dbContext.Receipts
+                .AsNoTracking()
+                .FirstOrDefaultAsync(x => x.SourceLocalReceiptId == localReceiptId, cancellationToken);
+            if (existing is not null)
+            {
+                return existing;
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(request.CorrelationId))
+        {
+            return null;
+        }
+
+        var correlationId = request.CorrelationId.Trim();
+        var workflow = await _dbContext.ReceiptWorkflowStates
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.CorrelationId == correlationId, cancellationToken);
+        if (workflow is null)
+        {
+            return null;
+        }
+
+        return await _dbContext.Receipts
+            .AsNoTracking()
+            .FirstOrDefaultAsync(x => x.Id == workflow.ReceiptId, cancellationToken);
+    }
+
+    private async Task<IReadOnlyCollection<ResolvedOfflineItem>> ResolveOfflineImportItemsAsync(
+        IReadOnlyCollection<SaleItemDto> items,
+        CancellationToken cancellationToken)
+    {
+        var productIds = items
+            .Where(x => x.ProductId > 0)
+            .Select(x => x.ProductId)
+            .Distinct()
+            .ToList();
+        var barcodes = items
+            .Select(x => x.Barcode?.Trim())
+            .Where(x => !string.IsNullOrWhiteSpace(x))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList()!;
+
+        var products = await _dbContext.Products
+            .AsNoTracking()
+            .Where(x => !x.IsDeleted
+                && (productIds.Contains(x.Id) || (x.Barcode != null && barcodes.Contains(x.Barcode))))
+            .ToListAsync(cancellationToken);
+        var productsById = products.ToDictionary(x => x.Id);
+        var productsByBarcode = products
+            .Where(x => !string.IsNullOrWhiteSpace(x.Barcode))
+            .GroupBy(x => x.Barcode!.Trim(), StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(x => x.Key, x => x.First(), StringComparer.OrdinalIgnoreCase);
+
+        var resolved = new List<ResolvedOfflineItem>();
+        foreach (var item in items)
+        {
+            Product? product = null;
+            if (item.ProductId > 0)
+            {
+                productsById.TryGetValue(item.ProductId, out product);
+            }
+
+            if (product is null && !string.IsNullOrWhiteSpace(item.Barcode))
+            {
+                productsByBarcode.TryGetValue(item.Barcode.Trim(), out product);
+            }
+
+            if (product is null)
+            {
+                throw new ValidationExceptionEx(
+                    $"Товар не найден в ERP при импорте offline-чека: productId={item.ProductId}, barcode={item.Barcode ?? "-"}");
+            }
+
+            resolved.Add(new ResolvedOfflineItem(product.Id, item.Quantity, item.Price, item.Barcode, item.ProductName));
+        }
+
+        return resolved
+            .GroupBy(x => x.ResolvedProductId)
+            .Select(group =>
+            {
+                var prices = group.Select(x => x.Price).Distinct().ToList();
+                if (prices.Count > 1)
+                {
+                    throw new ValidationExceptionEx(
+                        $"Для товара productId={group.Key} в offline-чеке переданы разные цены.");
+                }
+
+                var first = group.First();
+                return first with { Quantity = group.Sum(x => x.Quantity) };
+            })
+            .ToList();
+    }
+
+    private static void ValidateOfflineImportRequest(ImportOfflineCashDeskReceiptRequest request)
+    {
+        if (string.IsNullOrWhiteSpace(request.DeviceCode))
+        {
+            throw new ValidationExceptionEx("Код устройства обязателен.");
+        }
+
+        if (string.IsNullOrWhiteSpace(request.WorkstationCode))
+        {
+            throw new ValidationExceptionEx("Код рабочего места обязателен.");
+        }
+
+        if (request.Items.Count == 0)
+        {
+            throw new ValidationExceptionEx("В offline-чеке нет товаров.");
+        }
+
+        foreach (var item in request.Items)
+        {
+            if (item.Quantity <= 0)
+            {
+                throw new ValidationExceptionEx("Количество товара должно быть больше 0.");
+            }
+
+            if (item.Price < 0)
+            {
+                throw new ValidationExceptionEx("Цена товара не может быть отрицательной.");
+            }
+        }
+    }
+
+    private static void ValidateOfflineImportAmounts(
+        ImportOfflineCashDeskReceiptRequest request,
+        IReadOnlyCollection<ResolvedOfflineItem> items)
+    {
+        var initialAmount = Math.Round(request.InitialAmount, 2, MidpointRounding.AwayFromZero);
+        var finalAmount = Math.Round(request.FinalAmount > 0 ? request.FinalAmount : request.InitialAmount, 2, MidpointRounding.AwayFromZero);
+        var itemsTotal = Math.Round(items.Sum(x => x.Quantity * x.Price), 2, MidpointRounding.AwayFromZero);
+        if (finalAmount <= 0)
+        {
+            throw new ValidationExceptionEx("Итоговая сумма offline-чека должна быть больше 0.");
+        }
+
+        if (Math.Abs(itemsTotal - initialAmount) > 0.01m)
+        {
+            throw new ValidationExceptionEx(
+                $"Сумма товаров offline-чека не совпадает с InitialAmount: itemsTotal={itemsTotal}, initialAmount={initialAmount}.");
+        }
+
+        if (Math.Abs(initialAmount - finalAmount) > 0.01m)
+        {
+            throw new ValidationExceptionEx("Offline/no-loyalty чек должен приходить без скидок: FinalAmount должен быть равен InitialAmount.");
+        }
+
+        var paymentTotal = Math.Round(request.Payments?.Sum(x => x.Amount) ?? request.PaidAmount ?? 0m, 2, MidpointRounding.AwayFromZero);
+        var paidAmount = Math.Round(request.PaidAmount ?? paymentTotal, 2, MidpointRounding.AwayFromZero);
+        if (paidAmount + 0.01m < finalAmount)
+        {
+            throw new ValidationExceptionEx("Offline-чек не оплачен полностью.");
+        }
+
+        if (request.Payments is { Count: > 0 } && Math.Abs(paymentTotal - paidAmount) > 0.01m)
+        {
+            throw new ValidationExceptionEx(
+                $"Сумма оплат offline-чека не совпадает с PaidAmount: paymentsTotal={paymentTotal}, paidAmount={paidAmount}.");
+        }
+    }
+
+    private static void ValidateOfflineImportPayments(ImportOfflineCashDeskReceiptRequest request)
+    {
+        if (!string.IsNullOrWhiteSpace(request.PaymentType))
+        {
+            ValidateOfflinePaymentType(request.PaymentType);
+        }
+
+        foreach (var payment in request.Payments ?? Array.Empty<ConfirmReceiptPaymentDto>())
+        {
+            ValidateOfflinePaymentType(payment.PaymentType);
+            if (payment.Amount <= 0)
+            {
+                throw new ValidationExceptionEx("Сумма оплаты offline-чека должна быть больше 0.");
+            }
+        }
+    }
+
+    private static void ValidateOfflinePaymentType(string paymentType)
+    {
+        if (string.Equals(paymentType, "Card", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(paymentType, "GiftCertificate", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(paymentType, "Cash", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(paymentType, "Mixed", StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        throw new ValidationExceptionEx($"Неизвестный способ оплаты offline-чека: {paymentType}");
+    }
+
+    private static List<ReceiptPayment> BuildOfflineReceiptPayments(
+        ImportOfflineCashDeskReceiptRequest request,
+        DateTime paidAt)
+    {
+        if (request.Payments is { Count: > 0 })
+        {
+            return request.Payments
+                .OrderBy(x => x.PaidAt)
+                .Select(x => new ReceiptPayment
+                {
+                    PaymentType = x.PaymentType,
+                    Amount = x.Amount,
+                    PaidAt = x.PaidAt,
+                    CertificateCode = string.IsNullOrWhiteSpace(x.CertificateCode) ? null : x.CertificateCode.Trim(),
+                    ExternalProvider = string.IsNullOrWhiteSpace(x.ExternalProvider) ? null : x.ExternalProvider.Trim(),
+                    ExternalPaymentId = string.IsNullOrWhiteSpace(x.ExternalPaymentId) ? null : x.ExternalPaymentId.Trim()
+                })
+                .ToList();
+        }
+
+        if (string.IsNullOrWhiteSpace(request.PaymentType) || !request.PaidAmount.HasValue)
+        {
+            return new List<ReceiptPayment>();
+        }
+
+        return new List<ReceiptPayment>
+        {
+            new()
+            {
+                PaymentType = request.PaymentType,
+                Amount = request.PaidAmount.Value,
+                PaidAt = paidAt
+            }
+        };
+    }
+
+    private void LogOfflineImportRequest(ImportOfflineCashDeskReceiptRequest request)
+    {
+        _logger.LogInformation(
+            "Offline receipt import request: localReceiptId={LocalReceiptId}, workstationCode={WorkstationCode}, cashierLogin={CashierLogin}, cashierName={CashierName}, initialAmount={InitialAmount}, finalAmount={FinalAmount}, paidAmount={PaidAmount}, itemsCount={ItemsCount}, paymentsCount={PaymentsCount}, isOfflineReceipt={IsOfflineReceipt}, loyaltyApplied={LoyaltyApplied}, items={Items}, payments={Payments}",
+            request.LocalReceiptId,
+            request.WorkstationCode,
+            request.CashierLogin,
+            request.CashierName,
+            request.InitialAmount,
+            request.FinalAmount,
+            request.PaidAmount,
+            request.Items.Count,
+            request.Payments?.Count ?? 0,
+            request.IsOfflineReceipt,
+            request.LoyaltyApplied,
+            request.Items.Select(x => new
+            {
+                x.ProductId,
+                x.Barcode,
+                x.ProductName,
+                x.Quantity,
+                x.Price,
+                LineTotal = x.Quantity * x.Price
+            }).ToList(),
+            (request.Payments ?? Array.Empty<ConfirmReceiptPaymentDto>()).Select(x => new
+            {
+                x.PaymentType,
+                x.Amount,
+                x.CertificateCode,
+                x.ExternalProvider
+            }).ToList());
+    }
+
+    private sealed record ResolvedOfflineItem(
+        int ResolvedProductId,
+        decimal Quantity,
+        decimal Price,
+        string? Barcode,
+        string? ProductName);
 
     public async Task<WorkflowResult> ConfirmAsync(ConfirmReceiptRequest request, CancellationToken cancellationToken)
     {

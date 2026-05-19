@@ -17,4 +17,6 @@ public sealed record ConfirmReceiptPaymentDto(
     string PaymentType,
     decimal Amount,
     DateTime PaidAt,
-    string? CertificateCode = null);
+    string? CertificateCode = null,
+    string? ExternalProvider = null,
+    string? ExternalPaymentId = null);

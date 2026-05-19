@@ -376,6 +376,35 @@ public sealed class EfLocalCashDeskStorage : ILocalCashDeskStorage
         return (await GetReceiptAsync(localReceiptId, null, cancellationToken))!;
     }
 
+    public async Task<LocalReceipt> MarkReceiptReadyWithoutLoyaltyAsync(
+        string localReceiptId,
+        CancellationToken cancellationToken)
+    {
+        var receipt = await GetRequiredReceiptEntityAsync(localReceiptId, cancellationToken);
+        if (receipt.Status is not ("Draft" or "ReadyForPayment"))
+        {
+            throw new InvalidOperationException("Рассчитать без лояльности можно только черновик чека");
+        }
+
+        if (receipt.Items.Count == 0)
+        {
+            throw new InvalidOperationException("В чеке нет товаров");
+        }
+
+        receipt.ErpReceiptId = 0;
+        receipt.CorrelationId = $"mobile-no-loyalty-{receipt.LocalReceiptId}";
+        receipt.FinalAmount = receipt.InitialAmount;
+        receipt.RequestedBonuses = 0m;
+        receipt.Status = "ReadyForPayment";
+        receipt.IsOfflineCreated = true;
+        receipt.SyncStatus = "Pending";
+        receipt.SyncTryCount = 0;
+        receipt.LastSyncError = "Чек будет отправлен в ERP через offline import";
+        receipt.UpdatedAt = DateTime.UtcNow;
+        await _db.SaveChangesAsync(cancellationToken);
+        return (await GetReceiptAsync(localReceiptId, null, cancellationToken))!;
+    }
+
     public async Task<LocalReceipt> MarkReceiptFailedAsync(
         string localReceiptId,
         string errorMessage,

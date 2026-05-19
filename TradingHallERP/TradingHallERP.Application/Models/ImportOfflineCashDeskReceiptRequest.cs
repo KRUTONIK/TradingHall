@@ -16,4 +16,6 @@ public sealed record ImportOfflineCashDeskReceiptRequest(
     DateTime? PaidAt = null,
     IReadOnlyCollection<ConfirmReceiptPaymentDto>? Payments = null,
     bool IsOfflineReceipt = true,
-    bool LoyaltyApplied = false);
+    bool LoyaltyApplied = false,
+    DateTime? CreatedAt = null,
+    string? CorrelationId = null);

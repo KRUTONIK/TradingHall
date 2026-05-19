@@ -12,6 +12,9 @@ public sealed record WorkflowResult(
     {
     }
 
+    public bool Success => !string.IsNullOrWhiteSpace(Status);
+    public int ErpReceiptId => ReceiptId;
+
     public IReadOnlyCollection<CouponPrintDto> CouponsToPrint
         => CouponPrints is { Count: > 0 }
             ? CouponPrints

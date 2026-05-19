@@ -11,6 +11,7 @@ public interface IErpDbContext
     DbSet<GiftCertificate> GiftCertificates { get; }
     DbSet<Receipt> Receipts { get; }
     DbSet<ReceiptItem> ReceiptItems { get; }
+    DbSet<ReceiptPayment> ReceiptPayments { get; }
     DbSet<Workstation> Workstations { get; }
     DbSet<ReceiptWorkflowState> ReceiptWorkflowStates { get; }
     DbSet<InboxMessage> InboxMessages { get; }

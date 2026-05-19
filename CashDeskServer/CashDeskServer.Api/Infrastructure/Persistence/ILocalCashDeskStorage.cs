@@ -51,6 +51,9 @@ public interface ILocalCashDeskStorage
         string localReceiptId,
         string message,
         CancellationToken cancellationToken);
+    Task<LocalReceipt> MarkReceiptReadyWithoutLoyaltyAsync(
+        string localReceiptId,
+        CancellationToken cancellationToken);
     Task<LocalReceipt> MarkReceiptFailedAsync(
         string localReceiptId,
         string errorMessage,

@@ -18,4 +18,5 @@ public sealed class Receipt
     public bool LoyaltyApplied { get; set; } = true;
     public string? SourceLocalReceiptId { get; set; }
     public ICollection<ReceiptItem> Items { get; set; } = new List<ReceiptItem>();
+    public ICollection<ReceiptPayment> Payments { get; set; } = new List<ReceiptPayment>();
 }

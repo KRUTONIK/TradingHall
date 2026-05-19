@@ -88,7 +88,9 @@ public sealed record ErpReceiptPaymentRequest(
     string PaymentType,
     decimal Amount,
     DateTime PaidAt,
-    string? CertificateCode = null);
+    string? CertificateCode = null,
+    string? ExternalProvider = null,
+    string? ExternalPaymentId = null);
 
 public sealed record ErpRollbackReceiptRequest(int ReceiptId, string WorkstationCode, string Reason, string? CorrelationId = null);
 
@@ -108,7 +110,9 @@ public sealed record ErpImportOfflineReceiptRequest(
     DateTime? PaidAt = null,
     IReadOnlyCollection<ErpReceiptPaymentRequest>? Payments = null,
     bool IsOfflineReceipt = true,
-    bool LoyaltyApplied = false);
+    bool LoyaltyApplied = false,
+    DateTime? CreatedAt = null,
+    string? CorrelationId = null);
 
 public sealed record CalculateReceiptResponse(LocalReceipt Receipt, CalculateReceiptResult ErpResult);
 
@@ -307,6 +311,8 @@ public sealed record CouponPrintDto(
 
 public sealed class WorkflowResult
 {
+    public bool Success { get; set; } = true;
+    public int ErpReceiptId { get; set; }
     public int ReceiptId { get; set; }
     public string Status { get; set; } = string.Empty;
     public string Message { get; set; } = string.Empty;

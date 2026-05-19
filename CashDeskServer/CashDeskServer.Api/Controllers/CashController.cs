@@ -33,6 +33,7 @@ public sealed class CashController : ControllerBase
     private readonly IErpAvailabilityService _erpAvailabilityService;
     private readonly OfflineModeOptions _offlineModeOptions;
     private readonly ProductCacheOptions _productCacheOptions;
+    private readonly string _internalSharedKey;
     private readonly ILogger<CashController> _logger;
 
     public CashController(
@@ -46,6 +47,7 @@ public sealed class CashController : ControllerBase
         IErpAvailabilityService? erpAvailabilityService = null,
         IOptions<OfflineModeOptions>? offlineModeOptions = null,
         IOptions<ProductCacheOptions>? productCacheOptions = null,
+        IConfiguration? configuration = null,
         ILogger<CashController>? logger = null)
     {
         _erpClient = erpClient;
@@ -58,6 +60,9 @@ public sealed class CashController : ControllerBase
         _erpAvailabilityService = erpAvailabilityService ?? new AlwaysOnlineErpAvailabilityService();
         _offlineModeOptions = offlineModeOptions?.Value ?? new OfflineModeOptions();
         _productCacheOptions = productCacheOptions?.Value ?? new ProductCacheOptions();
+        _internalSharedKey = configuration?["InternalApi:SharedKey"]
+            ?? configuration?["Erp:InternalSharedKey"]
+            ?? "internal-shared-key";
         _logger = logger ?? NullLogger<CashController>.Instance;
     }
 
@@ -86,19 +91,19 @@ public sealed class CashController : ControllerBase
 
         if (!_sessionState.IsCashierLoggedIn)
         {
-            return Unauthorized(new { error = "РЎРЅР°С‡Р°Р»Р° РЅСѓР¶РЅРѕ РІРѕР№С‚Рё РїРѕРґ РєР°СЃСЃРёСЂРѕРј" });
+            return Unauthorized(new { error = "Сначала нужно войти под кассиром" });
         }
 
         var workstationCode = GetWorkstationCode();
         if (string.IsNullOrWhiteSpace(workstationCode))
         {
-            return BadRequest(new { error = "РЎРЅР°С‡Р°Р»Р° РЅСѓР¶РЅРѕ РїСЂРѕРІРµСЂРёС‚СЊ СЂР°Р±РѕС‡РµРµ РјРµСЃС‚Рѕ" });
+            return BadRequest(new { error = "Сначала нужно проверить рабочее место" });
         }
 
         var shift = await _storage.GetCurrentShiftAsync(workstationCode, cancellationToken);
         if (shift is null)
         {
-            return BadRequest(new { error = "РЎРЅР°С‡Р°Р»Р° РЅСѓР¶РЅРѕ РѕС‚РєСЂС‹С‚СЊ СЃРјРµРЅСѓ" });
+            return BadRequest(new { error = "Сначала нужно открыть смену" });
         }
 
         var receipt = await _storage.CreateDraftReceiptAsync(
@@ -111,7 +116,7 @@ public sealed class CashController : ControllerBase
 
         await _operationLogger.LogAsync(
             "ReceiptDraftCreated",
-            "РЎРѕР·РґР°РЅ С‡РµСЂРЅРѕРІРёРє С‡РµРєР°",
+            "Создан черновик чека",
             receipt.ShiftId,
             receipt.LocalReceiptId,
             new { receipt.LocalReceiptId },
@@ -134,7 +139,7 @@ public sealed class CashController : ControllerBase
 
         if (request.Quantity <= 0)
         {
-            return BadRequest(new { error = "РљРѕР»РёС‡РµСЃС‚РІРѕ С‚РѕРІР°СЂР° РґРѕР»Р¶РЅРѕ Р±С‹С‚СЊ Р±РѕР»СЊС€Рµ РЅСѓР»СЏ" });
+            return BadRequest(new { error = "Количество товара должно быть больше нуля" });
         }
 
         try
@@ -147,7 +152,7 @@ public sealed class CashController : ControllerBase
 
             if (product is null)
             {
-                return NotFound(new { error = "РўРѕРІР°СЂ РЅРµ РЅР°Р№РґРµРЅ РІ ERP" });
+                return NotFound(new { error = "Товар не найден в ERP" });
             }
 
             var receipt = await _storage.AddDraftItemAsync(
@@ -158,7 +163,7 @@ public sealed class CashController : ControllerBase
 
             await _operationLogger.LogAsync(
                 "ReceiptItemAdded",
-                "РўРѕРІР°СЂ РґРѕР±Р°РІР»РµРЅ РІ С‡РµРє",
+                "Товар добавлен в чек",
                 receipt.ShiftId,
                 receipt.LocalReceiptId,
                 new { request.ProductId, request.Quantity },
@@ -168,9 +173,9 @@ public sealed class CashController : ControllerBase
         }
         catch (ExternalApiException ex)
         {
-            return StatusCode(ex.StatusCode, new { error = "РќРµ РїРѕР»СѓС‡РёР»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ С‚РѕРІР°СЂ РёР· ERP" });
+            return StatusCode(ex.StatusCode, new { error = "Не получилось получить товар из ERP" });
         }
-        catch (InvalidOperationException ex) when (ex.Message == "Р§РµРє РЅРµ РЅР°Р№РґРµРЅ")
+        catch (InvalidOperationException ex) when (ex.Message == "Чек не найден")
         {
             return NotFound(new { error = ex.Message });
         }
@@ -187,12 +192,12 @@ public sealed class CashController : ControllerBase
     {
         if (!_sessionState.IsCashierLoggedIn)
         {
-            return Unauthorized(new { error = "РЎРЅР°С‡Р°Р»Р° РІРѕР№РґРёС‚Рµ РїРѕРґ РєР°СЃСЃРёСЂРѕРј" });
+            return Unauthorized(new { error = "Сначала войдите под кассиром" });
         }
 
         if (string.IsNullOrWhiteSpace(barcode))
         {
-            return BadRequest(new { error = "РЁС‚СЂРёС…РєРѕРґ РЅРµ СѓРєР°Р·Р°РЅ" });
+            return BadRequest(new { error = "Штрихкод не указан" });
         }
 
         try
@@ -205,14 +210,14 @@ public sealed class CashController : ControllerBase
 
             if (product is null)
             {
-                return NotFound(new { error = $"РўРѕРІР°СЂ СЃРѕ С€С‚СЂРёС…РєРѕРґРѕРј {barcode.Trim()} РЅРµ РЅР°Р№РґРµРЅ" });
+                return NotFound(new { error = $"Товар со штрихкодом {barcode.Trim()} не найден" });
             }
 
             return Ok(product);
         }
         catch (ExternalApiException ex)
         {
-            return StatusCode(ex.StatusCode, new { error = "РќРµ СѓРґР°Р»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ С‚РѕРІР°СЂ РёР· ERP" });
+            return StatusCode(ex.StatusCode, new { error = "Не удалось получить товар из ERP" });
         }
     }
 
@@ -230,12 +235,12 @@ public sealed class CashController : ControllerBase
 
         if (string.IsNullOrWhiteSpace(request.Barcode))
         {
-            return BadRequest(new { error = "РЁС‚СЂРёС…РєРѕРґ РЅРµ СѓРєР°Р·Р°РЅ" });
+            return BadRequest(new { error = "Штрихкод не указан" });
         }
 
         if (request.Quantity <= 0)
         {
-            return BadRequest(new { error = "РљРѕР»РёС‡РµСЃС‚РІРѕ С‚РѕРІР°СЂР° РґРѕР»Р¶РЅРѕ Р±С‹С‚СЊ Р±РѕР»СЊС€Рµ РЅСѓР»СЏ" });
+            return BadRequest(new { error = "Количество товара должно быть больше нуля" });
         }
 
         try
@@ -248,7 +253,7 @@ public sealed class CashController : ControllerBase
 
             if (product is null)
             {
-                return NotFound(new { error = "РўРѕРІР°СЂ РїРѕ С€С‚СЂРёС…РєРѕРґСѓ РЅРµ РЅР°Р№РґРµРЅ РІ ERP" });
+                return NotFound(new { error = "Товар по штрихкоду не найден в ERP" });
             }
 
             var receipt = await _storage.AddDraftItemAsync(
@@ -259,7 +264,7 @@ public sealed class CashController : ControllerBase
 
             await _operationLogger.LogAsync(
                 "ReceiptItemAdded",
-                "РўРѕРІР°СЂ РґРѕР±Р°РІР»РµРЅ РІ С‡РµРє",
+                "Товар добавлен в чек",
                 receipt.ShiftId,
                 receipt.LocalReceiptId,
                 new { request.Barcode, request.Quantity },
@@ -269,9 +274,9 @@ public sealed class CashController : ControllerBase
         }
         catch (ExternalApiException ex)
         {
-            return StatusCode(ex.StatusCode, new { error = "РќРµ РїРѕР»СѓС‡РёР»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ С‚РѕРІР°СЂ РёР· ERP" });
+            return StatusCode(ex.StatusCode, new { error = "Не получилось получить товар из ERP" });
         }
-        catch (InvalidOperationException ex) when (ex.Message == "Р§РµРє РЅРµ РЅР°Р№РґРµРЅ")
+        catch (InvalidOperationException ex) when (ex.Message == "Чек не найден")
         {
             return NotFound(new { error = ex.Message });
         }
@@ -296,7 +301,7 @@ public sealed class CashController : ControllerBase
 
         if (request.Quantity <= 0)
         {
-            return BadRequest(new { error = "РљРѕР»РёС‡РµСЃС‚РІРѕ С‚РѕРІР°СЂР° РґРѕР»Р¶РЅРѕ Р±С‹С‚СЊ Р±РѕР»СЊС€Рµ РЅСѓР»СЏ" });
+            return BadRequest(new { error = "Количество товара должно быть больше нуля" });
         }
 
         try
@@ -309,7 +314,7 @@ public sealed class CashController : ControllerBase
 
             await _operationLogger.LogAsync(
                 "ReceiptItemUpdated",
-                "РљРѕР»РёС‡РµСЃС‚РІРѕ С‚РѕРІР°СЂР° РёР·РјРµРЅРµРЅРѕ",
+                "Количество товара изменено",
                 receipt.ShiftId,
                 receipt.LocalReceiptId,
                 new { productId, request.Quantity },
@@ -317,7 +322,7 @@ public sealed class CashController : ControllerBase
 
             return Ok(receipt);
         }
-        catch (InvalidOperationException ex) when (ex.Message == "Р§РµРє РЅРµ РЅР°Р№РґРµРЅ")
+        catch (InvalidOperationException ex) when (ex.Message == "Чек не найден")
         {
             return NotFound(new { error = ex.Message });
         }
@@ -344,7 +349,7 @@ public sealed class CashController : ControllerBase
             var receipt = await _storage.DeleteDraftItemAsync(localReceiptId, productId, cancellationToken);
             await _operationLogger.LogAsync(
                 "ReceiptItemDeleted",
-                "РўРѕРІР°СЂ СѓРґР°Р»С‘РЅ РёР· С‡РµРєР°",
+                "Товар удалён из чека",
                 receipt.ShiftId,
                 receipt.LocalReceiptId,
                 new { productId },
@@ -352,7 +357,7 @@ public sealed class CashController : ControllerBase
 
             return Ok(receipt);
         }
-        catch (InvalidOperationException ex) when (ex.Message == "Р§РµРє РЅРµ РЅР°Р№РґРµРЅ")
+        catch (InvalidOperationException ex) when (ex.Message == "Чек не найден")
         {
             return NotFound(new { error = ex.Message });
         }
@@ -369,6 +374,54 @@ public sealed class CashController : ControllerBase
         CancellationToken cancellationToken = default)
     {
         return await SendDraftToErpInternalAsync(localReceiptId, cancellationToken);
+    }
+
+    [HttpPost("receipts/{localReceiptId}/calculate-no-loyalty")]
+    public async Task<IActionResult> CalculateDraftWithoutLoyalty(
+        [FromRoute] string localReceiptId,
+        CancellationToken cancellationToken)
+    {
+        var readinessError = await CheckCashReadinessAsync(cancellationToken);
+        if (readinessError.Result is not null)
+        {
+            return readinessError.Result;
+        }
+
+        if (!await _erpAvailabilityService.IsErpAvailableAsync(cancellationToken))
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = "ERP недоступна. Проведение продаж невозможно"
+            });
+        }
+
+        try
+        {
+            var receipt = await _storage.MarkReceiptReadyWithoutLoyaltyAsync(localReceiptId, cancellationToken);
+            await _operationLogger.LogAsync(
+                "ReceiptCalculatedWithoutLoyalty",
+                "Чек рассчитан без лояльности",
+                receipt.ShiftId,
+                receipt.LocalReceiptId,
+                new { receipt.InitialAmount, receipt.FinalAmount },
+                cancellationToken);
+
+            return Ok(new SendReceiptToErpResponse(
+                receipt.LocalReceiptId,
+                receipt.ErpReceiptId,
+                receipt.CorrelationId,
+                receipt.Status,
+                "Чек рассчитан без лояльности.",
+                receipt));
+        }
+        catch (InvalidOperationException ex) when (ex.Message == "Чек не найден")
+        {
+            return NotFound(new { error = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
     }
 
     [HttpPost("receipts/{localReceiptId}/send-to-erp")]
@@ -392,17 +445,17 @@ public sealed class CashController : ControllerBase
         var receipt = await _storage.GetReceiptAsync(localReceiptId, null, cancellationToken);
         if (receipt is null)
         {
-            return NotFound(new { error = "Р§РµРє РЅРµ РЅР°Р№РґРµРЅ" });
+            return NotFound(new { error = "Чек не найден" });
         }
 
         if (receipt.Status != "Draft")
         {
-            return BadRequest(new { error = "Р Р°СЃСЃС‡РёС‚Р°С‚СЊ РјРѕР¶РЅРѕ С‚РѕР»СЊРєРѕ С‡РµСЂРЅРѕРІРёРє С‡РµРєР°" });
+            return BadRequest(new { error = "Рассчитать можно только черновик чека" });
         }
 
         if (receipt.Items.Count == 0)
         {
-            return BadRequest(new { error = "Р’ С‡РµРєРµ РЅРµС‚ С‚РѕРІР°СЂРѕРІ" });
+            return BadRequest(new { error = "В чеке нет товаров" });
         }
 
         var erpItems = MergeItemsForErp(receipt.Items);
@@ -453,7 +506,7 @@ public sealed class CashController : ControllerBase
                 cancellationToken);
 
             _logger.LogInformation(
-                "РћС‚РїСЂР°РІР»СЏРµРј С‡РµРє РІ ERP: localReceiptId={LocalReceiptId}, correlationId={CorrelationId}, itemsCount={ItemsCount}, initialAmount={InitialAmount}, endpoint={Endpoint}",
+                "Отправляем чек в ERP: localReceiptId={LocalReceiptId}, correlationId={CorrelationId}, itemsCount={ItemsCount}, initialAmount={InitialAmount}, endpoint={Endpoint}",
                 receipt.LocalReceiptId,
                 correlationId,
                 erpItems.Count,
@@ -470,7 +523,7 @@ public sealed class CashController : ControllerBase
                     erpResult.ReceiptId);
 
                 _logger.LogInformation(
-                    "Р›РѕРєР°Р»СЊРЅС‹Р№ С‡РµРє СЃРІСЏР·Р°РЅ СЃ ERP: localReceiptId={LocalReceiptId}, erpReceiptId={ErpReceiptId}, correlationId={CorrelationId}",
+                    "Локальный чек связан с ERP: localReceiptId={LocalReceiptId}, erpReceiptId={ErpReceiptId}, correlationId={CorrelationId}",
                     waitingReceipt.LocalReceiptId,
                     waitingReceipt.ErpReceiptId,
                     waitingReceipt.CorrelationId);
@@ -480,26 +533,26 @@ public sealed class CashController : ControllerBase
             {
                 await _storage.MarkReceiptFailedAsync(
                     localReceiptId,
-                    $"ERP РІРµСЂРЅСѓР»Р° СЃС‚Р°С‚СѓСЃ {erpResult.Status}",
+                    $"ERP вернула статус {erpResult.Status}",
                     cancellationToken);
 
                 return BadRequest(new
                 {
-                    error = "РќРµ РїРѕР»СѓС‡РёР»РѕСЃСЊ СЂР°СЃСЃС‡РёС‚Р°С‚СЊ С‡РµРє С‡РµСЂРµР· ERP",
-                    details = $"ERP РІРµСЂРЅСѓР»Р° СЃС‚Р°С‚СѓСЃ {erpResult.Status}"
+                    error = "Не получилось рассчитать чек через ERP",
+                    details = $"ERP вернула статус {erpResult.Status}"
                 });
             }
 
             await _operationLogger.LogAsync(
                 "ReceiptCalculated",
-                "Р§РµРє РѕС‚РїСЂР°РІР»РµРЅ РІ ERP, Р¶РґС‘Рј РѕР±СЂР°Р±РѕС‚РєСѓ Р»РѕСЏР»СЊРЅРѕСЃС‚Рё",
+                "Чек отправлен в ERP, ждём обработку лояльности",
                 waitingReceipt.ShiftId,
                 waitingReceipt.LocalReceiptId,
                 new { waitingReceipt.ErpReceiptId, waitingReceipt.InitialAmount, correlationId, erpResult.Status },
                 cancellationToken);
 
             _logger.LogInformation(
-                "Р§РµРє РѕС‚РїСЂР°РІР»РµРЅ РІ ERP: localReceiptId={LocalReceiptId}, correlationId={CorrelationId}, erpReceiptId={ErpReceiptId}, erpStatus={ErpStatus}, localStatus={LocalStatus}",
+                "Чек отправлен в ERP: localReceiptId={LocalReceiptId}, correlationId={CorrelationId}, erpReceiptId={ErpReceiptId}, erpStatus={ErpStatus}, localStatus={LocalStatus}",
                 waitingReceipt.LocalReceiptId,
                 correlationId,
                 waitingReceipt.ErpReceiptId,
@@ -511,7 +564,7 @@ public sealed class CashController : ControllerBase
                 waitingReceipt.ErpReceiptId,
                 waitingReceipt.CorrelationId,
                 waitingReceipt.Status,
-                "Р§РµРє РѕС‚РїСЂР°РІР»РµРЅ РІ ERP, Р¶РґС‘Рј РѕР±СЂР°Р±РѕС‚РєСѓ Р»РѕСЏР»СЊРЅРѕСЃС‚Рё",
+                "Чек отправлен в ERP, ждём обработку лояльности",
                 waitingReceipt));
         }
         catch (ExternalApiException ex)
@@ -540,11 +593,11 @@ public sealed class CashController : ControllerBase
 
             return StatusCode(ex.StatusCode, new
             {
-                error = "РќРµ СѓРґР°Р»РѕСЃСЊ РѕС‚РїСЂР°РІРёС‚СЊ С‡РµРє РІ ERP",
+                error = "Не удалось отправить чек в ERP",
                 details = ex.Details ?? ex.Message
             });
         }
-        catch (InvalidOperationException ex) when (ex.Message == "Р§РµРє РЅРµ РЅР°Р№РґРµРЅ")
+        catch (InvalidOperationException ex) when (ex.Message == "Чек не найден")
         {
             return NotFound(new { error = ex.Message });
         }
@@ -583,17 +636,17 @@ public sealed class CashController : ControllerBase
 
         if (request.Items is null || request.Items.Count == 0)
         {
-            return BadRequest(new { error = "Р’ С‡РµРєРµ РґРѕР»Р¶РµРЅ Р±С‹С‚СЊ С…РѕС‚СЏ Р±С‹ РѕРґРёРЅ С‚РѕРІР°СЂ" });
+            return BadRequest(new { error = "В чеке должен быть хотя бы один товар" });
         }
 
         if (request.Items.Any(x => x.Quantity <= 0 || x.Price <= 0))
         {
-            return BadRequest(new { error = "РљРѕР»РёС‡РµСЃС‚РІРѕ Рё С†РµРЅР° С‚РѕРІР°СЂР° РґРѕР»Р¶РЅС‹ Р±С‹С‚СЊ Р±РѕР»СЊС€Рµ РЅСѓР»СЏ" });
+            return BadRequest(new { error = "Количество и цена товара должны быть больше нуля" });
         }
 
         if (request.InitialAmount <= 0)
         {
-            return BadRequest(new { error = "РЎСѓРјРјР° С‡РµРєР° РґРѕР»Р¶РЅР° Р±С‹С‚СЊ Р±РѕР»СЊС€Рµ РЅСѓР»СЏ" });
+            return BadRequest(new { error = "Сумма чека должна быть больше нуля" });
         }
 
         var erpItems = MergeItemsForErp(request.Items);
@@ -615,7 +668,7 @@ public sealed class CashController : ControllerBase
             var erpResult = await _erpClient.CalculateAsync(payload, _sessionState.CashierToken!, cancellationToken);
             if (!string.Equals(erpResult.Status, "Calculated", StringComparison.OrdinalIgnoreCase))
             {
-                return BadRequest(new { error = "ERP РЅРµ СЃРјРѕРі СЂР°СЃСЃС‡РёС‚Р°С‚СЊ С‡РµРє", details = $"ERP РІРµСЂРЅСѓР»Р° СЃС‚Р°С‚СѓСЃ {erpResult.Status}" });
+                return BadRequest(new { error = "ERP не смог рассчитать чек", details = $"ERP вернула статус {erpResult.Status}" });
             }
 
             var receipt = await _storage.SaveCalculatedReceiptAsync(
@@ -636,7 +689,7 @@ public sealed class CashController : ControllerBase
 
             await _operationLogger.LogAsync(
                 "ReceiptCalculated",
-                "Р§РµРє СЂР°СЃСЃС‡РёС‚Р°РЅ С‡РµСЂРµР· ERP",
+                "Чек рассчитан через ERP",
                 receipt.ShiftId,
                 receipt.LocalReceiptId,
                 new { receipt.ErpReceiptId, receipt.FinalAmount },
@@ -664,34 +717,34 @@ public sealed class CashController : ControllerBase
 
         if (request.Amount <= 0)
         {
-            return BadRequest(new { error = "РЎСѓРјРјР° РѕРїР»Р°С‚С‹ РґРѕР»Р¶РЅР° Р±С‹С‚СЊ Р±РѕР»СЊС€Рµ РЅСѓР»СЏ" });
+            return BadRequest(new { error = "Сумма оплаты должна быть больше нуля" });
         }
 
         var receipt = await _storage.GetReceiptAsync(localReceiptId, null, cancellationToken);
         if (receipt is null)
         {
-            return NotFound(new { error = "Р§РµРє РЅРµ РЅР°Р№РґРµРЅ" });
+            return NotFound(new { error = "Чек не найден" });
         }
 
         if (receipt.Status == "Paid")
         {
-            return BadRequest(new { error = "Р§РµРє СѓР¶Рµ РѕРїР»Р°С‡РµРЅ" });
+            return BadRequest(new { error = "Чек уже оплачен" });
         }
 
         if (receipt.Status != "ReadyForPayment" && receipt.Status != "PartiallyPaid")
         {
-            return BadRequest(new { error = "Р§РµРє РµС‰С‘ РЅРµ РіРѕС‚РѕРІ Рє РѕРїР»Р°С‚Рµ" });
+            return BadRequest(new { error = "Чек ещё не готов к оплате" });
         }
 
         var remainingAmount = receipt.FinalAmount - receipt.PaidAmount;
         if (remainingAmount <= 0)
         {
-            return BadRequest(new { error = "Р§РµРє СѓР¶Рµ РѕРїР»Р°С‡РµРЅ" });
+            return BadRequest(new { error = "Чек уже оплачен" });
         }
 
         if (request.Amount > remainingAmount)
         {
-            return BadRequest(new { error = "РљР°СЂС‚РѕР№ РЅРµР»СЊР·СЏ РѕРїР»Р°С‚РёС‚СЊ Р±РѕР»СЊС€Рµ РѕСЃС‚Р°С‚РєР° РїРѕ С‡РµРєСѓ" });
+            return BadRequest(new { error = "Картой нельзя оплатить больше остатка по чеку" });
         }
 
         try
@@ -715,7 +768,7 @@ public sealed class CashController : ControllerBase
 
             await _operationLogger.LogAsync(
                 "PaymentAccepted",
-                "РЎРѕР·РґР°РЅ РїР»Р°С‚С‘Р¶ РєР°СЂС‚РѕР№ С‡РµСЂРµР· СЌРєРІР°Р№СЂРёРЅРі",
+                "Создан платёж картой через эквайринг",
                 receipt.ShiftId,
                 receipt.LocalReceiptId,
                 new
@@ -744,10 +797,10 @@ public sealed class CashController : ControllerBase
         {
             _logger.LogWarning(
                 ex,
-                "РќРµ СѓРґР°Р»РѕСЃСЊ СЃРѕР·РґР°С‚СЊ РїР»Р°С‚С‘Р¶ Stripe: localReceiptId={LocalReceiptId}, amount={Amount}",
+                "Не удалось создать платёж Stripe: localReceiptId={LocalReceiptId}, amount={Amount}",
                 localReceiptId,
                 request.Amount);
-            return StatusCode(StatusCodes.Status502BadGateway, new { error = "РќРµ СѓРґР°Р»РѕСЃСЊ СЃРѕР·РґР°С‚СЊ РїР»Р°С‚С‘Р¶ Stripe" });
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = "Не удалось создать платёж Stripe" });
         }
     }
 
@@ -758,13 +811,13 @@ public sealed class CashController : ControllerBase
     {
         if (!_sessionState.IsCashierLoggedIn)
         {
-            return Unauthorized(new { error = "РЎРЅР°С‡Р°Р»Р° РЅСѓР¶РЅРѕ РІРѕР№С‚Рё РїРѕРґ РєР°СЃСЃРёСЂРѕРј" });
+            return Unauthorized(new { error = "Сначала нужно войти под кассиром" });
         }
 
         var externalPayment = await _storage.GetExternalPaymentAsync(paymentId, cancellationToken);
         if (externalPayment is null)
         {
-            return NotFound(new { error = "РџР»Р°С‚С‘Р¶ РЅРµ РЅР°Р№РґРµРЅ" });
+            return NotFound(new { error = "Платёж не найден" });
         }
 
         if (externalPayment.Status is "Ignored" or "Conflict" or "AlreadyPaid")
@@ -775,7 +828,7 @@ public sealed class CashController : ControllerBase
                 externalPayment.Provider,
                 "AlreadyPaid",
                 false,
-                "Р§РµРє СѓР¶Рµ РѕРїР»Р°С‡РµРЅ РґСЂСѓРіРёРј СЃРїРѕСЃРѕР±РѕРј",
+                "Чек уже оплачен другим способом",
                 completedReceipt));
         }
 
@@ -796,7 +849,7 @@ public sealed class CashController : ControllerBase
             var receipt = await _storage.GetReceiptAsync(updatedPayment.LocalReceiptId, null, cancellationToken);
             if (receipt is null)
             {
-                return NotFound(new { error = "Р§РµРє РЅРµ РЅР°Р№РґРµРЅ" });
+                return NotFound(new { error = "Чек не найден" });
             }
 
             var hasLinkedPayment = receipt.Payments.Any(x =>
@@ -814,12 +867,12 @@ public sealed class CashController : ControllerBase
                             updatedPayment.ProviderPaymentIntentId,
                             "Ignored",
                             updatedPayment.PaidAt,
-                            "Р§РµРє СѓР¶Рµ РѕРїР»Р°С‡РµРЅ РґСЂСѓРіРёРј СЃРїРѕСЃРѕР±РѕРј",
+                            "Чек уже оплачен другим способом",
                             cancellationToken);
 
                         await _operationLogger.LogAsync(
                             "PaymentIgnored",
-                            "РџРѕР·РґРЅРёР№ Stripe-пР»Р°С‚С‘Р¶ РїРѕРјРµС‡РµРЅ РєР°Рє ignored, С‚Р°Рє РєР°Рє С‡РµРє СѓР¶Рµ РѕРїР»Р°С‡РµРЅ РґСЂСѓРіРёРј СЃРїРѕСЃРѕР±РѕРј",
+                            "Поздний Stripe-платёж помечен как ignored, так как чек уже оплачен другим способом",
                             receipt.ShiftId,
                             receipt.LocalReceiptId,
                             new
@@ -836,7 +889,7 @@ public sealed class CashController : ControllerBase
                             updatedPayment.Provider,
                             "AlreadyPaid",
                             false,
-                            "Р§РµРє СѓР¶Рµ РѕРїР»Р°С‡РµРЅ РґСЂСѓРіРёРј СЃРїРѕСЃРѕР±РѕРј",
+                            "Чек уже оплачен другим способом",
                             receipt));
                     }
 
@@ -854,7 +907,7 @@ public sealed class CashController : ControllerBase
 
                     await _operationLogger.LogAsync(
                         "PaymentAccepted",
-                        "РћРїР»Р°С‚Р° РєР°СЂС‚РѕР№ РїСЂРѕС€Р»Р° СѓСЃРїРµС€РЅРѕ",
+                        "Оплата картой прошла успешно",
                         receipt.ShiftId,
                         receipt.LocalReceiptId,
                         new
@@ -871,7 +924,7 @@ public sealed class CashController : ControllerBase
                     updatedPayment.Provider,
                     updatedPayment.Status,
                     true,
-                    "РћРїР»Р°С‚Р° РєР°СЂС‚РѕР№ РїСЂРѕС€Р»Р° СѓСЃРїРµС€РЅРѕ",
+                    "Оплата картой прошла успешно",
                     receipt));
             }
 
@@ -891,9 +944,9 @@ public sealed class CashController : ControllerBase
         {
             _logger.LogWarning(
                 ex,
-                "РќРµ СѓРґР°Р»РѕСЃСЊ РїСЂРѕРІРµСЂРёС‚СЊ РїР»Р°С‚С‘Р¶ Stripe: paymentId={PaymentId}",
+                "Не удалось проверить платёж Stripe: paymentId={PaymentId}",
                 paymentId);
-            return StatusCode(StatusCodes.Status502BadGateway, new { error = "РќРµ СѓРґР°Р»РѕСЃСЊ РїСЂРѕРІРµСЂРёС‚СЊ РїР»Р°С‚С‘Р¶ Stripe" });
+            return StatusCode(StatusCodes.Status502BadGateway, new { error = "Не удалось проверить платёж Stripe" });
         }
     }
 
@@ -908,18 +961,18 @@ public sealed class CashController : ControllerBase
 
         if (string.IsNullOrWhiteSpace(request.LocalReceiptId))
         {
-            return BadRequest(new { error = "Р§РµРє РЅРµ РЅР°Р№РґРµРЅ" });
+            return BadRequest(new { error = "Чек не найден" });
         }
 
         var paymentType = NormalizePaymentType(request.PaymentType);
         if (paymentType is null)
         {
-            return BadRequest(new { error = "РќРµРїРѕРґРґРµСЂР¶РёРІР°РµРјС‹Р№ С‚РёРї РѕРїР»Р°С‚С‹" });
+            return BadRequest(new { error = "Неподдерживаемый тип оплаты" });
         }
 
         if (paymentType == "Card")
         {
-            return BadRequest(new { error = "Р”Р»СЏ РѕРїР»Р°С‚С‹ РєР°СЂС‚РѕР№ СЃРѕР·РґР°Р№С‚Рµ РїР»Р°С‚С‘Р¶ С‡РµСЂРµР· СЌРєРІР°Р№СЂРёРЅРі" });
+            return BadRequest(new { error = "Для оплаты картой создайте платёж через эквайринг" });
         }
 
         var certificateCode = string.IsNullOrWhiteSpace(request.CertificateCode)
@@ -927,7 +980,7 @@ public sealed class CashController : ControllerBase
             : request.CertificateCode.Trim();
         if (paymentType == "GiftCertificate" && string.IsNullOrWhiteSpace(certificateCode))
         {
-            return BadRequest(new { error = "Р’РІРµРґРёС‚Рµ РєРѕРґ СЃРµСЂС‚РёС„РёРєР°С‚Р°" });
+            return BadRequest(new { error = "Введите код сертификата" });
         }
 
         try
@@ -947,30 +1000,30 @@ public sealed class CashController : ControllerBase
             }
             if (currentReceipt is null)
             {
-                return NotFound(new { error = "Р§РµРє РЅРµ РЅР°Р№РґРµРЅ" });
+                return NotFound(new { error = "Чек не найден" });
             }
 
             if (currentReceipt.Status == "Paid")
             {
-                return BadRequest(new { error = "Р§РµРє СѓР¶Рµ РѕРїР»Р°С‡РµРЅ" });
+                return BadRequest(new { error = "Чек уже оплачен" });
             }
 
             if (currentReceipt.Status != "ReadyForPayment" && currentReceipt.Status != "PartiallyPaid")
             {
-                return BadRequest(new { error = "Р§РµРє РµС‰С‘ РЅРµ РіРѕС‚РѕРІ Рє РѕРїР»Р°С‚Рµ" });
+                return BadRequest(new { error = "Чек ещё не готов к оплате" });
             }
 
             if (request.Amount <= 0)
             {
                 return BadRequest(new { error = paymentType == "Cash"
-                    ? "Р’РІРµРґРёС‚Рµ СЃСѓРјРјСѓ, РєРѕС‚РѕСЂСѓСЋ РґР°Р» РїРѕРєСѓРїР°С‚РµР»СЊ"
-                    : "РЎСѓРјРјР° РѕРїР»Р°С‚С‹ РґРѕР»Р¶РЅР° Р±С‹С‚СЊ Р±РѕР»СЊС€Рµ РЅСѓР»СЏ" });
+                    ? "Введите сумму, которую дал покупатель"
+                    : "Сумма оплаты должна быть больше нуля" });
             }
 
             var remainingBeforePayment = currentReceipt.FinalAmount - currentReceipt.PaidAmount;
             if (remainingBeforePayment <= 0)
             {
-                return BadRequest(new { error = "Р§РµРє СѓР¶Рµ РѕРїР»Р°С‡РµРЅ" });
+                return BadRequest(new { error = "Чек уже оплачен" });
             }
 
             var creditedAmount = request.Amount;
@@ -987,7 +1040,7 @@ public sealed class CashController : ControllerBase
             }
             else if (paymentType == "Card" && request.Amount > remainingBeforePayment)
             {
-                return BadRequest(new { error = "РљР°СЂС‚РѕР№ РЅРµР»СЊР·СЏ РѕРїР»Р°С‚РёС‚СЊ Р±РѕР»СЊС€Рµ РѕСЃС‚Р°С‚РєР° РїРѕ С‡РµРєСѓ" });
+                return BadRequest(new { error = "Картой нельзя оплатить больше остатка по чеку" });
             }
 
             if (paymentType == "GiftCertificate" && currentReceipt.IsOfflineCreated && !_offlineModeOptions.AllowCertificate)
@@ -1003,7 +1056,7 @@ public sealed class CashController : ControllerBase
                     cancellationToken);
 
                 _logger.LogInformation(
-                    "РЎРµСЂС‚РёС„РёРєР°С‚ РїСЂРѕРІРµСЂРµРЅ: localReceiptId={LocalReceiptId}, certificateCode={CertificateCode}, amount={Amount}, balance={Balance}, status={Status}",
+                    "Сертификат проверен: localReceiptId={LocalReceiptId}, certificateCode={CertificateCode}, amount={Amount}, balance={Balance}, status={Status}",
                     request.LocalReceiptId,
                     validation.Code,
                     remainingBeforePayment,
@@ -1025,7 +1078,7 @@ public sealed class CashController : ControllerBase
 
                 if (creditedAmount <= 0)
                 {
-                    return BadRequest(new { error = "РЎРµСЂС‚РёС„РёРєР°С‚ СѓР¶Рµ РёСЃРїРѕР»СЊР·РѕРІР°РЅ" });
+                    return BadRequest(new { error = "Сертификат уже использован" });
                 }
             }
 
@@ -1042,7 +1095,7 @@ public sealed class CashController : ControllerBase
             if (paymentType == "GiftCertificate")
             {
                 _logger.LogInformation(
-                    "РЎРµСЂС‚РёС„РёРєР°С‚ РїСЂРёРјРµРЅС‘РЅ Рє РѕРїР»Р°С‚Рµ: localReceiptId={LocalReceiptId}, certificateCode={CertificateCode}, creditedAmount={CreditedAmount}, burnedAmount={BurnedAmount}",
+                    "Сертификат применён к оплате: localReceiptId={LocalReceiptId}, certificateCode={CertificateCode}, creditedAmount={CreditedAmount}, burnedAmount={BurnedAmount}",
                     receipt.LocalReceiptId,
                     certificateCode,
                     creditedAmount,
@@ -1051,7 +1104,7 @@ public sealed class CashController : ControllerBase
 
             await _operationLogger.LogAsync(
                 "PaymentAccepted",
-                "РћРїР»Р°С‚Р° РїСЂРёРЅСЏС‚Р°",
+                "Оплата принята",
                 receipt.ShiftId,
                 receipt.LocalReceiptId,
                 new
@@ -1077,7 +1130,7 @@ public sealed class CashController : ControllerBase
                 remainingAfterPayment,
                 burnedAmount));
         }
-        catch (InvalidOperationException ex) when (ex.Message == "Р§РµРє РЅРµ РЅР°Р№РґРµРЅ")
+        catch (InvalidOperationException ex) when (ex.Message == "Чек не найден")
         {
             return NotFound(new { error = ex.Message });
         }
@@ -1105,7 +1158,7 @@ public sealed class CashController : ControllerBase
     {
         if (!_sessionState.IsCashierLoggedIn)
         {
-            return Unauthorized(new { error = "РЎРЅР°С‡Р°Р»Р° РІРѕР№РґРёС‚Рµ РїРѕРґ РєР°СЃСЃРёСЂРѕРј" });
+            return Unauthorized(new { error = "Сначала войдите под кассиром" });
         }
 
         try
@@ -1124,7 +1177,7 @@ public sealed class CashController : ControllerBase
         var receipt = await _storage.GetReceiptAsync(localReceiptId, null, cancellationToken);
         if (receipt is null)
         {
-            return NotFound(new { error = "Р§РµРє РЅРµ РЅР°Р№РґРµРЅ" });
+            return NotFound(new { error = "Чек не найден" });
         }
 
         receipt = await TryRefreshReceiptFromErpAsync(receipt, cancellationToken);
@@ -1140,7 +1193,7 @@ public sealed class CashController : ControllerBase
         {
             return Ok(await _storage.GetReceiptPaymentsAsync(localReceiptId, cancellationToken));
         }
-        catch (InvalidOperationException ex) when (ex.Message == "Р§РµРє РЅРµ РЅР°Р№РґРµРЅ")
+        catch (InvalidOperationException ex) when (ex.Message == "Чек не найден")
         {
             return NotFound(new { error = ex.Message });
         }
@@ -1160,17 +1213,17 @@ public sealed class CashController : ControllerBase
         var receipt = await _storage.GetReceiptAsync(localReceiptId, null, cancellationToken);
         if (receipt is null)
         {
-            return NotFound(new { error = "Р§РµРє РЅРµ РЅР°Р№РґРµРЅ" });
+            return NotFound(new { error = "Чек не найден" });
         }
 
         if (receipt.Status == "PartiallyPaid")
         {
-            return BadRequest(new { error = "Р§РµРє СѓР¶Рµ С‡Р°СЃС‚РёС‡РЅРѕ РѕРїР»Р°С‡РµРЅ. РЎРЅР°С‡Р°Р»Р° РІС‹РїРѕР»РЅРёС‚Рµ РІРѕР·РІСЂР°С‚ РѕРїР»Р°С‚С‹." });
+            return BadRequest(new { error = "Чек уже частично оплачен. Сначала выполните возврат оплаты." });
         }
 
         if (receipt.Status is "Paid" or "Confirmed" or "Fiscalized")
         {
-            return BadRequest(new { error = "Р­С‚РѕС‚ С‡РµРє СѓР¶Рµ Р·Р°РІРµСЂС€С‘РЅ, РѕС‚РјРµРЅРёС‚СЊ РµРіРѕ РЅРµР»СЊР·СЏ" });
+            return BadRequest(new { error = "Этот чек уже завершён, отменить его нельзя" });
         }
 
         if (receipt.Status == "ReadyForPayment" && receipt.ErpReceiptId > 0)
@@ -1178,7 +1231,7 @@ public sealed class CashController : ControllerBase
             var payload = new ErpRollbackReceiptRequest(
                 receipt.ErpReceiptId,
                 GetWorkstationCode(),
-                "РћС‚РјРµРЅР° С‡РµРєР° СЃРѕ СЃС‚РѕСЂРѕРЅС‹ РєР°СЃСЃС‹",
+                "Отмена чека со стороны кассы",
                 receipt.CorrelationId);
 
             try
@@ -1189,7 +1242,7 @@ public sealed class CashController : ControllerBase
             {
                 return StatusCode(ex.StatusCode, new
                 {
-                    error = "РќРµ РїРѕР»СѓС‡РёР»РѕСЃСЊ РѕС‚РјРµРЅРёС‚СЊ С‡РµРє С‡РµСЂРµР· ERP",
+                    error = "Не получилось отменить чек через ERP",
                     details = ex.Details ?? ex.Message
                 });
             }
@@ -1200,13 +1253,13 @@ public sealed class CashController : ControllerBase
             var cancelledReceipt = await _storage.CancelReceiptAsync(localReceiptId, cancellationToken);
             await _operationLogger.LogAsync(
                 "ReceiptRolledBack",
-                "Р§РµРє РѕС‚РјРµРЅС‘РЅ",
+                "Чек отменён",
                 cancelledReceipt.ShiftId,
                 cancelledReceipt.LocalReceiptId,
                 new { cancelledReceipt.ErpReceiptId, cancelledReceipt.Status },
                 cancellationToken);
 
-            return Ok(new CancelReceiptResponse(cancelledReceipt, "Р§РµРє РѕС‚РјРµРЅС‘РЅ"));
+            return Ok(new CancelReceiptResponse(cancelledReceipt, "Чек отменён"));
         }
         catch (InvalidOperationException ex)
         {
@@ -1234,7 +1287,7 @@ public sealed class CashController : ControllerBase
         var receipt = await _storage.GetReceiptAsync(request.LocalReceiptId, request.ReceiptId, cancellationToken);
         if (receipt is null)
         {
-            return NotFound(new { error = "Р§РµРє РЅРµ РЅР°Р№РґРµРЅ" });
+            return NotFound(new { error = "Чек не найден" });
         }
 
         return await ConfirmPaidInternalAsync(receipt.LocalReceiptId, cancellationToken);
@@ -1260,16 +1313,16 @@ public sealed class CashController : ControllerBase
         var receipt = await _storage.GetReceiptAsync(request.LocalReceiptId, request.ReceiptId, cancellationToken);
         if (receipt is null)
         {
-            return NotFound(new { error = "Р§РµРє РЅРµ РЅР°Р№РґРµРЅ" });
+            return NotFound(new { error = "Чек не найден" });
         }
 
         if (receipt.Status == "Confirmed" || receipt.Status == "Fiscalized")
         {
-            return BadRequest(new { error = "РџРѕРєСѓРїРєР° СѓР¶Рµ РїРѕРґС‚РІРµСЂР¶РґРµРЅР°" });
+            return BadRequest(new { error = "Покупка уже подтверждена" });
         }
 
         var reason = string.IsNullOrWhiteSpace(request.Reason)
-            ? "РћС‚РєР°С‚ СЃРѕ СЃС‚РѕСЂРѕРЅС‹ РєР°СЃСЃС‹"
+            ? "Откат со стороны кассы"
             : request.Reason.Trim();
 
         var payload = new ErpRollbackReceiptRequest(
@@ -1284,7 +1337,7 @@ public sealed class CashController : ControllerBase
             var rolledBackReceipt = await _storage.MarkReceiptRolledBackAsync(receipt.LocalReceiptId, cancellationToken);
             await _operationLogger.LogAsync(
                 "ReceiptRolledBack",
-                "Р§РµРє РѕС‚РєР°С‚Р°РЅ",
+                "Чек откатан",
                 rolledBackReceipt.ShiftId,
                 rolledBackReceipt.LocalReceiptId,
                 new { rolledBackReceipt.ErpReceiptId, reason },
@@ -1303,7 +1356,7 @@ public sealed class CashController : ControllerBase
 
             return StatusCode(StatusCodes.Status202Accepted, new
             {
-                message = "РћС‚РєР°С‚ СЃРѕС…СЂР°РЅС‘РЅ Р»РѕРєР°Р»СЊРЅРѕ, РЅРѕ ERP СЃРµР№С‡Р°СЃ РЅРµРґРѕСЃС‚СѓРїРЅР°. РћРїРµСЂР°С†РёСЏ Р±СѓРґРµС‚ РѕС‚РїСЂР°РІР»РµРЅР° РїРѕР·Р¶Рµ.",
+                message = "Откат сохранён локально, но ERP сейчас недоступна. Операция будет отправлена позже.",
                 receipt = pendingReceipt
             });
         }
@@ -1311,7 +1364,7 @@ public sealed class CashController : ControllerBase
         {
             _logger.LogWarning(
                 ex,
-                "ERP РѕС‚РєР»РѕРЅРёР»Р° РїРѕРґС‚РІРµСЂР¶РґРµРЅРёРµ РѕРїР»Р°С‚С‹: endpoint={Endpoint}, statusCode={StatusCode}, details={Details}, localReceiptId={LocalReceiptId}, erpReceiptId={ErpReceiptId}, correlationId={CorrelationId}",
+                "ERP отклонила подтверждение оплаты: endpoint={Endpoint}, statusCode={StatusCode}, details={Details}, localReceiptId={LocalReceiptId}, erpReceiptId={ErpReceiptId}, correlationId={CorrelationId}",
                 "/api/sales/confirm",
                 ex.StatusCode,
                 ex.Details ?? ex.Message,
@@ -1321,7 +1374,7 @@ public sealed class CashController : ControllerBase
 
             return StatusCode(ex.StatusCode, new
             {
-                error = "РќРµ СѓРґР°Р»РѕСЃСЊ РѕС‚РїСЂР°РІРёС‚СЊ РїРѕРґС‚РІРµСЂР¶РґРµРЅРёРµ РѕРїР»Р°С‚С‹ РІ ERP",
+                error = "Не удалось отправить подтверждение оплаты в ERP",
                 details = ex.Details ?? ex.Message
             });
         }
@@ -1341,28 +1394,28 @@ public sealed class CashController : ControllerBase
 
         if (string.IsNullOrWhiteSpace(localReceiptId))
         {
-            return BadRequest(new { error = "Р§РµРє РЅРµ РЅР°Р№РґРµРЅ" });
+            return BadRequest(new { error = "Чек не найден" });
         }
 
         var receipt = await _storage.GetReceiptAsync(localReceiptId, null, cancellationToken);
         if (receipt is null)
         {
-            return NotFound(new { error = "Р§РµРє РЅРµ РЅР°Р№РґРµРЅ" });
+            return NotFound(new { error = "Чек не найден" });
         }
 
         if (receipt.Status == "Confirmed" || receipt.Status == "Fiscalized")
         {
-            return BadRequest(new { error = "РџРѕРєСѓРїРєР° СѓР¶Рµ РїРѕРґС‚РІРµСЂР¶РґРµРЅР°" });
+            return BadRequest(new { error = "Покупка уже подтверждена" });
         }
 
         if (receipt.Status == "Failed")
         {
-            return BadRequest(new { error = "Р§РµРє РІ РѕС€РёР±РѕС‡РЅРѕРј СЃС‚Р°С‚СѓСЃРµ, РѕРїР»Р°С‚Сѓ РїРѕРґС‚РІРµСЂРґРёС‚СЊ РЅРµР»СЊР·СЏ" });
+            return BadRequest(new { error = "Чек в ошибочном статусе, оплату подтвердить нельзя" });
         }
 
         if (receipt.Status is "Draft" or "SentToErp" or "WaitingForLoyalty" or "Cancelled" or "RolledBack")
         {
-            return BadRequest(new { error = "Р§РµРє РµС‰С‘ РЅРµ РіРѕС‚РѕРІ Рє РїРѕРґС‚РІРµСЂР¶РґРµРЅРёСЋ РѕРїР»Р°С‚С‹" });
+            return BadRequest(new { error = "Чек ещё не готов к подтверждению оплаты" });
         }
 
         if (receipt.Status == "CompletedOffline")
@@ -1396,7 +1449,7 @@ public sealed class CashController : ControllerBase
 
         if (receipt.Status == "CompletedOffline")
         {
-            return BadRequest(new { error = "РЎРЅР°С‡Р°Р»Р° РѕРїР»Р°С‚РёС‚Рµ С‡РµРє" });
+            return BadRequest(new { error = "Сначала оплатите чек" });
         }
 
         if (receipt.IsOfflineCreated && receipt.ErpReceiptId <= 0)
@@ -1404,9 +1457,16 @@ public sealed class CashController : ControllerBase
             return await ConfirmOfflineReceiptAsync(receipt, cancellationToken);
         }
 
+        if (!receipt.IsOfflineCreated
+            && receipt.ErpReceiptId <= 0
+            && receipt.CorrelationId?.StartsWith("mobile-no-loyalty-", StringComparison.Ordinal) == true)
+        {
+            return await ConfirmOfflineReceiptAsync(receipt, cancellationToken);
+        }
+
         if (receipt.ErpReceiptId <= 0)
         {
-            return BadRequest(new { error = "РЈ С‡РµРєР° РЅРµС‚ ERP ID, РЅРµР»СЊР·СЏ РїРѕРґС‚РІРµСЂРґРёС‚СЊ РѕРїР»Р°С‚Сѓ" });
+            return BadRequest(new { error = "У чека нет ERP ID, нельзя подтвердить оплату" });
         }
 
         var paidAt = receipt.Payments
@@ -1420,7 +1480,9 @@ public sealed class CashController : ControllerBase
                 x.PaymentType,
                 x.Amount,
                 x.PaidAt,
-                x.CertificateCode))
+                x.CertificateCode,
+                x.ExternalProvider,
+                x.ExternalPaymentId))
             .ToList();
 
         var payload = new ErpReceiptWorkflowRequest(
@@ -1439,7 +1501,7 @@ public sealed class CashController : ControllerBase
         try
         {
             _logger.LogInformation(
-                "РћС‚РїСЂР°РІР»СЏРµРј РїРѕРґС‚РІРµСЂР¶РґРµРЅРёРµ РѕРїР»Р°С‚С‹ РІ ERP: endpoint={Endpoint}, localReceiptId={LocalReceiptId}, erpReceiptId={ErpReceiptId}, correlationId={CorrelationId}, workstationCode={WorkstationCode}, paymentType={PaymentType}, paidAmount={PaidAmount}, finalAmount={FinalAmount}",
+                "Отправляем подтверждение оплаты в ERP: endpoint={Endpoint}, localReceiptId={LocalReceiptId}, erpReceiptId={ErpReceiptId}, correlationId={CorrelationId}, workstationCode={WorkstationCode}, paymentType={PaymentType}, paidAmount={PaidAmount}, finalAmount={FinalAmount}",
                 "/api/sales/confirm",
                 receipt.LocalReceiptId,
                 receipt.ErpReceiptId,
@@ -1452,13 +1514,13 @@ public sealed class CashController : ControllerBase
             var erpResult = await _erpClient.ConfirmAsync(payload, _sessionState.CashierToken!, cancellationToken);
             if (!string.Equals(erpResult.Status, "Confirmed", StringComparison.OrdinalIgnoreCase))
             {
-                return BadRequest(new { error = "ERP РЅРµ РїРѕРґС‚РІРµСЂРґРёР» РїРѕРєСѓРїРєСѓ" });
+                return BadRequest(new { error = "ERP не подтвердил покупку" });
             }
 
             var confirmedReceipt = await _storage.MarkReceiptConfirmedAsync(receipt.LocalReceiptId, cancellationToken);
             await _operationLogger.LogAsync(
                 "ReceiptConfirmed",
-                "РџРѕРєСѓРїРєР° РїРѕРґС‚РІРµСЂР¶РґРµРЅР°",
+                "Покупка подтверждена",
                 confirmedReceipt.ShiftId,
                 confirmedReceipt.LocalReceiptId,
                 new { confirmedReceipt.ErpReceiptId, confirmedReceipt.FinalAmount },
@@ -1470,7 +1532,7 @@ public sealed class CashController : ControllerBase
         {
             _logger.LogWarning(
                 ex,
-                "РќРµ СѓРґР°Р»РѕСЃСЊ РѕС‚РїСЂР°РІРёС‚СЊ РїРѕРґС‚РІРµСЂР¶РґРµРЅРёРµ РѕРїР»Р°С‚С‹ РІ ERP: endpoint={Endpoint}, statusCode={StatusCode}, details={Details}, localReceiptId={LocalReceiptId}, erpReceiptId={ErpReceiptId}, correlationId={CorrelationId}",
+                "Не удалось отправить подтверждение оплаты в ERP: endpoint={Endpoint}, statusCode={StatusCode}, details={Details}, localReceiptId={LocalReceiptId}, erpReceiptId={ErpReceiptId}, correlationId={CorrelationId}",
                 "/api/sales/confirm",
                 ex.StatusCode,
                 ex.Details ?? ex.Message,
@@ -1487,13 +1549,68 @@ public sealed class CashController : ControllerBase
 
             return StatusCode(StatusCodes.Status202Accepted, new
             {
-                message = "РќРµ СѓРґР°Р»РѕСЃСЊ РѕС‚РїСЂР°РІРёС‚СЊ РїРѕРґС‚РІРµСЂР¶РґРµРЅРёРµ РѕРїР»Р°С‚С‹ РІ ERP. Р§РµРє СЃРѕС…СЂР°РЅС‘РЅ Р»РѕРєР°Р»СЊРЅРѕ Рё Р±СѓРґРµС‚ РѕС‚РїСЂР°РІР»РµРЅ РїРѕР·Р¶Рµ.",
+                message = "Не удалось отправить подтверждение оплаты в ERP. Чек сохранён локально и будет отправлен позже.",
                 receipt = pendingReceipt
             });
         }
         catch (ExternalApiException ex)
         {
             return StatusCode(ex.StatusCode, new { error = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+    }
+
+    private async Task<IActionResult> ConfirmNoLoyaltyReceiptAsync(
+        LocalReceipt receipt,
+        CancellationToken cancellationToken)
+    {
+        if (receipt.Status != "Paid")
+        {
+            return BadRequest(new { error = "Чек не оплачен полностью" });
+        }
+
+        if (!await _erpAvailabilityService.IsErpAvailableAsync(cancellationToken))
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = "ERP недоступна. Проведение продаж невозможно"
+            });
+        }
+
+        var payload = BuildOnlineNoLoyaltyImportPayload(receipt);
+
+        try
+        {
+            var erpResult = await _erpClient.ImportOfflineReceiptAsync(
+                payload,
+                _internalSharedKey,
+                cancellationToken);
+            if (!string.Equals(erpResult.Status, "Confirmed", StringComparison.OrdinalIgnoreCase))
+            {
+                return BadRequest(new { error = "ERP не подтвердила покупку" });
+            }
+
+            var confirmedReceipt = await _storage.MarkReceiptConfirmedAsync(receipt.LocalReceiptId, cancellationToken);
+            await _operationLogger.LogAsync(
+                "ReceiptConfirmedWithoutLoyalty",
+                "Покупка без лояльности подтверждена",
+                confirmedReceipt.ShiftId,
+                confirmedReceipt.LocalReceiptId,
+                new { erpResult.ReceiptId, confirmedReceipt.FinalAmount },
+                cancellationToken);
+
+            return Ok(new ConfirmReceiptResponse(confirmedReceipt, erpResult));
+        }
+        catch (ExternalApiException ex)
+        {
+            return StatusCode(ex.StatusCode, new
+            {
+                error = "Не удалось подтвердить чек",
+                details = ex.Details ?? ex.Message
+            });
         }
         catch (InvalidOperationException ex)
         {
@@ -1536,7 +1653,9 @@ public sealed class CashController : ControllerBase
                 x.PaymentType,
                 x.Amount,
                 x.PaidAt,
-                x.CertificateCode))
+                x.CertificateCode,
+                x.ExternalProvider,
+                x.ExternalPaymentId))
             .ToList();
         var paidAt = receipt.Payments
             .OrderByDescending(x => x.PaidAt)
@@ -1559,7 +1678,49 @@ public sealed class CashController : ControllerBase
             paidAt ?? DateTime.UtcNow,
             payments,
             true,
-            false);
+            false,
+            receipt.CreatedAt,
+            receipt.CorrelationId);
+    }
+
+    private ErpImportOfflineReceiptRequest BuildOnlineNoLoyaltyImportPayload(LocalReceipt receipt)
+    {
+        var items = MergeItemsForErp(receipt.Items);
+        var payments = receipt.Payments
+            .OrderBy(x => x.PaidAt)
+            .ThenBy(x => x.Id)
+            .Select(x => new ErpReceiptPaymentRequest(
+                x.PaymentType,
+                x.Amount,
+                x.PaidAt,
+                x.CertificateCode,
+                x.ExternalProvider,
+                x.ExternalPaymentId))
+            .ToList();
+        var paidAt = receipt.Payments
+            .OrderByDescending(x => x.PaidAt)
+            .FirstOrDefault()
+            ?.PaidAt;
+
+        return new ErpImportOfflineReceiptRequest(
+            "POS",
+            receipt.InitialAmount,
+            receipt.FinalAmount,
+            receipt.WorkstationCode,
+            items,
+            receipt.LocalReceiptId,
+            receipt.CashierLogin,
+            receipt.CashierName,
+            receipt.ShiftId,
+            null,
+            receipt.PaymentType,
+            receipt.PaidAmount,
+            paidAt ?? DateTime.UtcNow,
+            payments,
+            true,
+            false,
+            receipt.CreatedAt,
+            receipt.CorrelationId);
     }
 
     private async Task<ErpProductDto?> ResolveProductByBarcodeAsync(string barcode, CancellationToken cancellationToken)
@@ -1625,19 +1786,19 @@ public sealed class CashController : ControllerBase
     {
         if (!_sessionState.IsCashierLoggedIn)
         {
-            return (Unauthorized(new { error = "РЎРЅР°С‡Р°Р»Р° РІРѕР№РґРёС‚Рµ РїРѕРґ РєР°СЃСЃРёСЂРѕРј" }), null);
+            return (Unauthorized(new { error = "Сначала войдите под кассиром" }), null);
         }
 
         var workstationCode = GetWorkstationCode();
         if (string.IsNullOrWhiteSpace(workstationCode))
         {
-            return (BadRequest(new { error = "Р Р°Р±РѕС‡РµРµ РјРµСЃС‚Рѕ РєР°СЃСЃС‹ РµС‰С‘ РЅРµ РїСЂРёРІСЏР·Р°РЅРѕ" }), null);
+            return (BadRequest(new { error = "Рабочее место кассы ещё не привязано" }), null);
         }
 
         var shift = await _storage.GetCurrentShiftAsync(workstationCode, cancellationToken);
         if (shift is null)
         {
-            return (BadRequest(new { error = "РЎРЅР°С‡Р°Р»Р° РѕС‚РєСЂРѕР№С‚Рµ СЃРјРµРЅСѓ" }), null);
+            return (BadRequest(new { error = "Сначала откройте смену" }), null);
         }
 
         return (null, shift.ShiftId);
@@ -1656,7 +1817,7 @@ public sealed class CashController : ControllerBase
         try
         {
             _logger.LogInformation(
-                "РџСЂРѕРІРµСЂСЏРµРј СЃС‚Р°С‚СѓСЃ С‡РµРєР° РІ ERP РґР»СЏ Р»РѕРєР°Р»СЊРЅРѕРіРѕ GET: localReceiptId={LocalReceiptId}, erpReceiptId={ErpReceiptId}, localStatus={Status}",
+                "Проверяем статус чека в ERP для локального GET: localReceiptId={LocalReceiptId}, erpReceiptId={ErpReceiptId}, localStatus={Status}",
                 receipt.LocalReceiptId,
                 receipt.ErpReceiptId,
                 receipt.Status);
@@ -1668,7 +1829,7 @@ public sealed class CashController : ControllerBase
             if (erpReceipt is null || !IsReadyReceiptStatus(erpReceipt.Status))
             {
                 _logger.LogInformation(
-                    "ERP РїРѕРєР° РЅРµ РІРµСЂРЅСѓР»Р° С„РёРЅР°Р»СЊРЅС‹Р№ СЃС‚Р°С‚СѓСЃ С‡РµРєР°: localReceiptId={LocalReceiptId}, erpReceiptId={ErpReceiptId}, erpStatus={ErpStatus}",
+                    "ERP пока не вернула финальный статус чека: localReceiptId={LocalReceiptId}, erpReceiptId={ErpReceiptId}, erpStatus={ErpStatus}",
                     receipt.LocalReceiptId,
                     receipt.ErpReceiptId,
                     erpReceipt?.Status ?? "-");
@@ -1696,7 +1857,7 @@ public sealed class CashController : ControllerBase
             if (updated is not null)
             {
                 _logger.LogInformation(
-                    "Р§РµРє РѕР±РЅРѕРІР»С‘РЅ С‡РµСЂРµР· polling ERP: localReceiptId={LocalReceiptId}, erpReceiptId={ErpReceiptId}, status={Status}",
+                    "Чек обновлён через polling ERP: localReceiptId={LocalReceiptId}, erpReceiptId={ErpReceiptId}, status={Status}",
                     updated.LocalReceiptId,
                     updated.ErpReceiptId,
                     updated.Status);
@@ -1707,7 +1868,7 @@ public sealed class CashController : ControllerBase
         {
             _logger.LogWarning(
                 ex,
-                "РќРµ СѓРґР°Р»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ РѕР±РЅРѕРІР»С‘РЅРЅС‹Р№ С‡РµРє РёР· ERP: localReceiptId={LocalReceiptId}, erpReceiptId={ErpReceiptId}",
+                "Не удалось получить обновлённый чек из ERP: localReceiptId={LocalReceiptId}, erpReceiptId={ErpReceiptId}",
                 receipt.LocalReceiptId,
                 receipt.ErpReceiptId);
         }
@@ -1749,7 +1910,7 @@ public sealed class CashController : ControllerBase
 
         await _operationLogger.LogAsync(
             "SyncQueued",
-            "Р§РµРє РґРѕР±Р°РІР»РµРЅ РІ РѕС‡РµСЂРµРґСЊ СЃРёРЅС…СЂРѕРЅРёР·Р°С†РёРё",
+            "Чек добавлен в очередь синхронизации",
             pendingReceipt.ShiftId,
             pendingReceipt.LocalReceiptId,
             new { operationType, lastError },
@@ -1784,12 +1945,12 @@ public sealed class CashController : ControllerBase
     {
         return status switch
         {
-            "Canceled" => "РџР»Р°С‚С‘Р¶ Stripe РѕС‚РјРµРЅС‘РЅ",
-            "Expired" => "РџР»Р°С‚С‘Р¶ Stripe РёСЃС‚С‘Рє",
-            "AlreadyPaid" or "Ignored" or "Conflict" => "Р§РµРє СѓР¶Рµ РѕРїР»Р°С‡РµРЅ РґСЂСѓРіРёРј СЃРїРѕСЃРѕР±РѕРј",
+            "Canceled" => "Платёж Stripe отменён",
+            "Expired" => "Платёж Stripe истёк",
+            "AlreadyPaid" or "Ignored" or "Conflict" => "Чек уже оплачен другим способом",
             "Failed" when !string.IsNullOrWhiteSpace(providerMessage) => providerMessage,
-            "Failed" => "РџР»Р°С‚С‘Р¶ Stripe РЅРµ Р·Р°РІРµСЂС€С‘РЅ. РњРѕР¶РЅРѕ РІС‹Р±СЂР°С‚СЊ РґСЂСѓРіРѕР№ СЃРїРѕСЃРѕР± РѕРїР»Р°С‚С‹.",
-            _ => "РџР»Р°С‚С‘Р¶ Stripe РїРѕРєР° РЅРµ РїРѕРґС‚РІРµСЂР¶РґС‘РЅ"
+            "Failed" => "Платёж Stripe не завершён. Можно выбрать другой способ оплаты.",
+            _ => "Платёж Stripe пока не подтверждён"
         };
     }
 
@@ -1797,10 +1958,10 @@ public sealed class CashController : ControllerBase
     {
         return paymentType switch
         {
-            "Cash" => "РћРїР»Р°С‚Р° РЅР°Р»РёС‡РЅС‹РјРё РїСЂРѕС€Р»Р° СѓСЃРїРµС€РЅРѕ",
-            "Card" => "РћРїР»Р°С‚Р° РєР°СЂС‚РѕР№ РїСЂРѕС€Р»Р° СѓСЃРїРµС€РЅРѕ",
-            "GiftCertificate" => "РћРїР»Р°С‚Р° СЃРµСЂС‚РёС„РёРєР°С‚РѕРј РїСЂРѕС€Р»Р° СѓСЃРїРµС€РЅРѕ",
-            _ => "РћРїР»Р°С‚Р° РїСЂРѕС€Р»Р° СѓСЃРїРµС€РЅРѕ"
+            "Cash" => "Оплата наличными прошла успешно",
+            "Card" => "Оплата картой прошла успешно",
+            "GiftCertificate" => "Оплата сертификатом прошла успешно",
+            _ => "Оплата прошла успешно"
         };
     }
 
@@ -1824,4 +1985,3 @@ public sealed class CashController : ControllerBase
             .ToList();
     }
 }
-

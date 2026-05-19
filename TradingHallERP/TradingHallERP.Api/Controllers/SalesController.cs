@@ -68,7 +68,7 @@ public sealed class SalesController : ControllerBase
 
     [AllowAnonymous]
     [HttpPost("cashdesk/offline-import")]
-    public async Task<ActionResult<WorkflowResult>> ImportOfflineCashDeskReceipt(
+    public async Task<IActionResult> ImportOfflineCashDeskReceipt(
         [FromBody] ImportOfflineCashDeskReceiptRequest request,
         CancellationToken cancellationToken)
     {
@@ -80,11 +80,34 @@ public sealed class SalesController : ControllerBase
 
         try
         {
-            return Ok(await _salesWorkflowService.ImportOfflineCashDeskReceiptAsync(request, cancellationToken));
+            var result = await _salesWorkflowService.ImportOfflineCashDeskReceiptAsync(request, cancellationToken);
+            return Ok(new
+            {
+                success = true,
+                erpReceiptId = result.ReceiptId,
+                receiptId = result.ReceiptId,
+                status = result.Status,
+                message = result.Message
+            });
         }
         catch (AppException ex)
         {
-            return StatusCode(ex.StatusCode, new { code = ex.Code, message = ex.Message, details = ex.Details });
+            return StatusCode(ex.StatusCode, new
+            {
+                success = false,
+                code = ex.Code,
+                message = ex.Message,
+                details = ex.Details
+            });
+        }
+        catch
+        {
+            return StatusCode(StatusCodes.Status500InternalServerError, new
+            {
+                success = false,
+                code = "offline_import_failed",
+                message = "Не удалось импортировать offline-чек"
+            });
         }
     }
 

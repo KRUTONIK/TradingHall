@@ -251,6 +251,69 @@ public sealed class OfflineModeProductCacheTests
         }
     }
 
+    [Fact]
+    public async Task ProcessPending_WhenOfflineImportReturnsValidationError_ShouldKeepReceiptCompletedAndExposeDiagnostics()
+    {
+        using var scope = new LocalDbTestScope();
+        await using var db = scope.CreateDbContext();
+        var storage = scope.CreateStorage(db);
+        var receipt = await CreateDraftWithItemAsync(storage);
+        await storage.MarkReceiptReadyForOfflinePaymentAsync(receipt.LocalReceiptId, "offline calculation", CancellationToken.None);
+        await storage.UpdateReceiptPaymentAsync(receipt.LocalReceiptId, "Cash", 100m, CancellationToken.None);
+        await storage.MarkReceiptCompletedOfflineAsync(receipt.LocalReceiptId, "pending import", CancellationToken.None);
+        var payload = new ErpImportOfflineReceiptRequest(
+            "POS",
+            100m,
+            100m,
+            TestDataFactory.WorkstationCode,
+            [new CashItemRequest(999, 2m, 50m, "Unknown", "missing")],
+            receipt.LocalReceiptId,
+            TestDataFactory.CashierLogin,
+            TestDataFactory.CashierName,
+            receipt.ShiftId,
+            PaymentType: "Cash",
+            PaidAmount: 100m,
+            PaidAt: DateTime.UtcNow,
+            Payments: [new ErpReceiptPaymentRequest("Cash", 100m, DateTime.UtcNow)],
+            IsOfflineReceipt: true,
+            LoyaltyApplied: false,
+            CreatedAt: receipt.CreatedAt,
+            CorrelationId: "corr-offline-error");
+        await storage.AddSyncQueueItemAsync(
+            receipt.LocalReceiptId,
+            "SubmitOfflineReceipt",
+            JsonSerializer.Serialize(payload, new JsonSerializerOptions(JsonSerializerDefaults.Web)),
+            null,
+            CancellationToken.None);
+        var processor = CreateSyncProcessor(
+            db,
+            storage,
+            (_, _) => Task.FromResult(StubHttpMessageHandler.Json(
+                HttpStatusCode.BadRequest,
+                """
+                {
+                  "success": false,
+                  "message": "Товар не найден в ERP при импорте offline-чека: productId=999, barcode=missing"
+                }
+                """)));
+
+        var result = await processor.ProcessPendingAsync(CancellationToken.None);
+
+        Assert.Equal(1, result.ProcessedCount);
+        Assert.Equal(0, result.CompletedCount);
+        Assert.Equal(1, result.FailedCount);
+        Assert.Equal(0, result.SuccessCount);
+        var error = Assert.Single(result.Errors!);
+        Assert.Equal(receipt.LocalReceiptId, error.LocalReceiptId);
+        Assert.Contains("Товар не найден", error.LastError);
+
+        var updated = await storage.GetReceiptAsync(receipt.LocalReceiptId, null, CancellationToken.None);
+        Assert.NotNull(updated);
+        Assert.Equal("CompletedOffline", updated!.Status);
+        Assert.Equal("Pending", updated.SyncStatus);
+        Assert.Contains("Товар не найден", updated.LastSyncError);
+    }
+
     private static ProductCacheService CreateProductCacheService(
         CashDeskLocalDbContext db,
         Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler)
