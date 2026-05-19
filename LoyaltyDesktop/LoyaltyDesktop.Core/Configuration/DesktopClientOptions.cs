@@ -14,6 +14,20 @@ public sealed class DesktopClientOptions
     public string PurchaseInboxRoutingKey { get; set; } = string.Empty;
     public string CalculationExchange { get; set; } = "desktop.cashdesk.calculations";
     public string CalculationRoutingKey { get; set; } = string.Empty;
+    public string ReceiptPrinterName { get; set; } = string.Empty;
+    public string ReceiptPrinterFontName { get; set; } = "Consolas";
+    public float ReceiptPrinterFontSize { get; set; } = 10f;
+    public string TerminalDisplayMode { get; set; } = "LogFile";
+    public string TerminalDisplayPortName { get; set; } = string.Empty;
+    public int TerminalDisplayBaudRate { get; set; } = 9600;
+    public int TerminalDisplayDataBits { get; set; } = 8;
+    public string TerminalDisplayParity { get; set; } = "None";
+    public string TerminalDisplayStopBits { get; set; } = "One";
+    public string TerminalDisplayEncoding { get; set; } = "utf-8";
+    public int TerminalDisplayWriteTimeoutMs { get; set; } = 1000;
+    public string TerminalDisplayLogPath { get; set; } = "logs/terminal-display.log";
+    public int TerminalDisplayLineWidth { get; set; } = 20;
+    public int TerminalDisplayMaxLines { get; set; } = 2;
 
     public string GetPurchaseInboxQueueName()
         => string.IsNullOrWhiteSpace(PurchaseInboxQueueName)

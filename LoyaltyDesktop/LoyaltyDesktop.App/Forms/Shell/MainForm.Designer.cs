@@ -216,13 +216,13 @@ partial class MainForm
         labelWorkstationStatus.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         labelQueueStatus.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         labelIncomingPurchase.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        dataGridViewReceiptItems.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left;
+        dataGridViewReceiptItems.Anchor = AnchorStyles.Top | AnchorStyles.Left;
         textBoxDeviceCode.Anchor = AnchorStyles.Top | AnchorStyles.Left;
         textBoxCouponCode.Anchor = AnchorStyles.Top | AnchorStyles.Left;
         numericRequestedBonuses.Anchor = AnchorStyles.Top | AnchorStyles.Left;
         labelCurrentReceipt.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
-        textBoxTerminal.Anchor = AnchorStyles.Bottom | AnchorStyles.Left;
-        textBoxOperationResult.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;
+        textBoxTerminal.Anchor = AnchorStyles.Top | AnchorStyles.Left;
+        textBoxOperationResult.Anchor = AnchorStyles.Top | AnchorStyles.Left | AnchorStyles.Right;
         textBoxWorkstation.Anchor = AnchorStyles.Top | AnchorStyles.Right;
         buttonEnsureWorkstation.Anchor = AnchorStyles.Top | AnchorStyles.Right;
 
