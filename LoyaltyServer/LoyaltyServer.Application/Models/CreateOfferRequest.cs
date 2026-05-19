@@ -34,6 +34,7 @@ public sealed record CreateOfferRequest(
     {
         ValidationRules.OneOf(StatusType, nameof(StatusType), "Active", "Archived");
         ValidationRules.Required(Name, "Название акции или купона обязательно.");
+        ValidationRules.Required(Description, "Описание акции или купона обязательно.");
         if (EndDate <= StartDate)
         {
             throw new ValidationExceptionEx("Дата окончания должна быть позже даты начала.");

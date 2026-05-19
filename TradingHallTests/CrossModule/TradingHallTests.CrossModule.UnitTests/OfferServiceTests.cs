@@ -1,3 +1,4 @@
+using System.Net.Http;
 using LoyaltyServer.Application.Common.Exceptions;
 using LoyaltyServer.Application.Models;
 using LoyaltyServer.Application.Services;
@@ -207,7 +208,7 @@ public sealed class OfferServiceTests
                 null,
                 null,
                 "Некорректная акция",
-                null,
+                "Описание",
                 DateTime.UtcNow,
                 DateTime.UtcNow.AddMinutes(-1),
                 "Fixed",
@@ -222,4 +223,135 @@ public sealed class OfferServiceTests
             "Manager",
             CancellationToken.None));
     }
+
+    [Fact]
+    public async Task Create_should_throw_clear_error_when_description_is_empty()
+    {
+        await using var db = UnitTestContexts.CreateLoyaltyDb();
+        var service = new OfferService(db, new FakeLoyaltySmsService());
+
+        var ex = await Assert.ThrowsAsync<ValidationExceptionEx>(() => service.CreateAsync(
+            new CreateOfferRequest(
+                "Active",
+                null,
+                null,
+                "Акция без описания",
+                "   ",
+                DateTime.UtcNow.AddDays(-1),
+                DateTime.UtcNow.AddDays(7),
+                "Percent",
+                10m,
+                "Fixed",
+                0m,
+                "AllReceipt",
+                null,
+                null,
+                100m),
+            "manager",
+            "Manager",
+            CancellationToken.None));
+
+        Assert.Contains("Описание", ex.Message);
+    }
+
+    [Fact]
+    public async Task Create_should_save_offer_even_when_sms_notification_fails()
+    {
+        await using var db = UnitTestContexts.CreateLoyaltyDb();
+        db.Customers.Add(new Customer
+        {
+            Id = 21,
+            Phone = "+79990000021",
+            Name = "Покупатель",
+            CreatedAt = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync();
+
+        var service = new OfferService(db, new ThrowingLoyaltySmsService());
+
+        var offer = await service.CreateAsync(new CreateOfferRequest(
+                "Active",
+                "FAIL-SMS-1",
+                21,
+                "Купон без SMS",
+                "Купон должен сохраниться даже при сбое SMS-сервиса",
+                DateTime.UtcNow.AddDays(-1),
+                DateTime.UtcNow.AddDays(7),
+                "Fixed",
+                10m,
+                "Fixed",
+                0m,
+                "AllReceipt",
+                null,
+                null,
+                11m),
+            "manager",
+            "Manager",
+            CancellationToken.None);
+
+        Assert.Equal("FAIL-SMS-1", offer.Code);
+        Assert.Contains(db.Offers, x => x.Code == "FAIL-SMS-1");
+        Assert.Contains(db.AuditLogs, x => x.Action == "Created");
+    }
+
+    [Fact]
+    public async Task Update_should_save_offer_even_when_sms_notification_fails()
+    {
+        await using var db = UnitTestContexts.CreateLoyaltyDb();
+        db.Customers.Add(new Customer { Id = 22, Phone = "+79990000022", Name = "Клиент", CreatedAt = DateTime.UtcNow });
+        db.Offers.Add(new Offer
+        {
+            Id = 22,
+            StatusType = "Active",
+            Code = "OLD-SMS",
+            OwnerCustomerId = 22,
+            Name = "Старая акция",
+            Description = "Старое описание",
+            StartDate = DateTime.UtcNow.AddDays(-1),
+            EndDate = DateTime.UtcNow.AddDays(7),
+            DiscountType = "Fixed",
+            DiscountValue = 10m,
+            BonusAccrualType = "Fixed",
+            BonusValue = 0m,
+            Applicability = "AllReceipt",
+            MinReceiptAmount = 11m,
+            CreatedAt = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync();
+
+        var service = new OfferService(db, new ThrowingLoyaltySmsService());
+
+        var updated = await service.UpdateAsync(22, new CreateOfferRequest(
+            "Active",
+            "NEW-SMS",
+            22,
+            "Новая акция",
+            "Новое описание",
+            DateTime.UtcNow.AddDays(-1),
+            DateTime.UtcNow.AddDays(10),
+            "Percent",
+            15m,
+            "Fixed",
+            5m,
+            "AllReceipt",
+            null,
+            null,
+            100m), "manager", "Manager", CancellationToken.None);
+
+        Assert.Equal("NEW-SMS", updated.Code);
+        Assert.Equal("Новое описание", updated.Description);
+        Assert.Contains(db.AuditLogs, x => x.Action == "Updated");
+    }
+
+    private sealed class ThrowingLoyaltySmsService : LoyaltyServer.Application.Abstractions.ILoyaltySmsService
+    {
+        public Task SendCodeAsync(string phone, string purpose, string code, CancellationToken cancellationToken)
+            => throw new HttpRequestException("SMS service is unavailable.");
+
+        public Task SendTextAsync(string phone, string type, string text, CancellationToken cancellationToken)
+            => throw new HttpRequestException("SMS service is unavailable.");
+
+        public Task<bool> PingAsync(CancellationToken cancellationToken) => Task.FromResult(false);
+    }
+
 }

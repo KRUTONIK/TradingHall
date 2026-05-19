@@ -74,13 +74,7 @@ public partial class MainForm
             if (_products.Count == 0 || _categories.Count == 0)
                 await LoadReferenceDataAsync();
 
-            using var form = new PersonalOfferEditorForm(_products, _categories);
-            if (form.ShowDialog(this) == DialogResult.OK && form.Offer is not null)
-            {
-                var saved = await _loyaltySettingsService.SaveOfferAsync(form.Offer, CancellationToken.None);
-                textBoxOffersStatus.Text = $"Сохранено: {saved.Name}";
-                await ReloadOfferCatalogAsync();
-            }
+            await ShowOfferEditorUntilSavedAsync(null);
         });
     }
 
@@ -92,14 +86,40 @@ public partial class MainForm
             if (_products.Count == 0 || _categories.Count == 0)
                 await LoadReferenceDataAsync();
 
-            using var form = new PersonalOfferEditorForm(_products, _categories, current);
-            if (form.ShowDialog(this) == DialogResult.OK && form.Offer is not null)
-            {
-                var saved = await _loyaltySettingsService.SaveOfferAsync(form.Offer, CancellationToken.None);
-                textBoxOffersStatus.Text = $"Обновлено: {saved.Name}";
-                await ReloadOfferCatalogAsync();
-            }
+            await ShowOfferEditorUntilSavedAsync(current);
         });
+    }
+
+
+    private async Task ShowOfferEditorUntilSavedAsync(PersonalOfferModel? initialOffer)
+    {
+        var draft = initialOffer;
+        while (true)
+        {
+            using var form = new PersonalOfferEditorForm(_products, _categories, draft);
+            if (form.ShowDialog(this) != DialogResult.OK || form.Offer is null)
+            {
+                return;
+            }
+
+            PersonalOfferModel saved;
+            try
+            {
+                saved = await _loyaltySettingsService.SaveOfferAsync(form.Offer, CancellationToken.None);
+            }
+            catch (Exception ex)
+            {
+                UiErrorHelper.ShowError(this, ex);
+                draft = form.Offer;
+                continue;
+            }
+
+            textBoxOffersStatus.Text = form.Offer.Id == 0
+                ? $"Сохранено: {saved.Name}"
+                : $"Обновлено: {saved.Name}";
+            await ReloadOfferCatalogAsync();
+            return;
+        }
     }
 
     private async void buttonDeleteSelectedOffer_Click(object sender, EventArgs e)

@@ -82,6 +82,17 @@ public sealed class InputValidatorTests
     }
 
     [Fact]
+    public void ValidateOffer_should_reject_missing_description()
+    {
+        var validator = new InputValidator();
+        var offer = ValidOffer() with { Description = "   " };
+
+        var ex = Assert.Throws<DesktopApiException>(() => validator.ValidateOffer(offer));
+
+        Assert.Contains("Описание", ex.Message);
+    }
+
+    [Fact]
     public void ValidateOffer_should_reject_one_hundred_percent_discount()
     {
         var validator = new InputValidator();

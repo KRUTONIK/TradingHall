@@ -1,6 +1,5 @@
 namespace LoyaltyServer.Application.Models;
 
-
 public sealed record ReceiptStatusDto(
     int Id,
     string Status,

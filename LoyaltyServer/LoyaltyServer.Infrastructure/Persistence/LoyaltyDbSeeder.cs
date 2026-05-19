@@ -31,13 +31,15 @@ public sealed class LoyaltyDbSeeder
             await _dbContext.SaveChangesAsync(cancellationToken);
         }
 
-        if (!await _dbContext.Offers.AnyAsync(x => x.Name == "Скидка 10%" && string.IsNullOrEmpty(x.Code), cancellationToken))
+        var defaultOfferDescription = "Базовая скидка на весь чек";
+        var defaultOffer = await _dbContext.Offers.FirstOrDefaultAsync(x => x.Name == "Скидка 10%" && string.IsNullOrEmpty(x.Code), cancellationToken);
+        if (defaultOffer is null)
         {
             _dbContext.Offers.Add(new Offer
             {
                 StatusType = "Active",
                 Name = "Скидка 10%",
-                Description = "Базовая скидка на весь чек",
+                Description = defaultOfferDescription,
                 StartDate = DateTime.UtcNow.AddDays(-10),
                 EndDate = DateTime.UtcNow.AddDays(10),
                 DiscountType = "Percent",
@@ -49,8 +51,14 @@ public sealed class LoyaltyDbSeeder
                 CreatedAt = DateTime.UtcNow
             });
         }
+        else if (string.IsNullOrWhiteSpace(defaultOffer.Description))
+        {
+            defaultOffer.Description = defaultOfferDescription;
+        }
 
-        if (!await _dbContext.Offers.AnyAsync(x => x.Code == "WELCOME100", cancellationToken))
+        var welcomeCouponDescription = "Персональный купон на скидку 100 рублей";
+        var welcomeCoupon = await _dbContext.Offers.FirstOrDefaultAsync(x => x.Code == "WELCOME100", cancellationToken);
+        if (welcomeCoupon is null)
         {
             _dbContext.Offers.Add(new Offer
             {
@@ -58,7 +66,7 @@ public sealed class LoyaltyDbSeeder
                 Code = "WELCOME100",
                 OwnerCustomerId = customer.Id,
                 Name = "Купон WELCOME100",
-                Description = "Персональный купон на скидку 100 рублей",
+                Description = welcomeCouponDescription,
                 StartDate = DateTime.UtcNow.AddDays(-5),
                 EndDate = DateTime.UtcNow.AddDays(30),
                 DiscountType = "Fixed",
@@ -69,6 +77,10 @@ public sealed class LoyaltyDbSeeder
                 MinReceiptAmount = 300m,
                 CreatedAt = DateTime.UtcNow
             });
+        }
+        else if (string.IsNullOrWhiteSpace(welcomeCoupon.Description))
+        {
+            welcomeCoupon.Description = welcomeCouponDescription;
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);

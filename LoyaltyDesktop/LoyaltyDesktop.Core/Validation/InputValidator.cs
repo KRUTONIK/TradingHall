@@ -75,6 +75,7 @@ public sealed class InputValidator
     public void ValidateOffer(PersonalOfferModel offer)
     {
         ValidateRequired(offer.Name, "Название акции или купона обязательно.");
+        ValidateRequired(offer.Description, "Описание акции или купона обязательно.");
         ValidatePeriod(offer.StartDate, offer.EndDate, "Дата окончания должна быть позже даты начала.");
         ValidateType(offer.StatusType, "Статус", "Active", "Archived");
         ValidateType(offer.DiscountType, "Тип скидки", "Fixed", "Percent");

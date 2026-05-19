@@ -71,6 +71,11 @@ public partial class PersonalOfferEditorForm : Form
     {
         try
         {
+            if (!ValidateEditorFields())
+            {
+                return;
+            }
+
             var isCoupon = comboBoxOfferKind.Text == "Купон";
             var applicability = FromApplicabilityText(comboBoxApplicability.Text);
 
@@ -87,7 +92,7 @@ public partial class PersonalOfferEditorForm : Form
                 isCoupon && !string.IsNullOrWhiteSpace(textBoxCode.Text) ? textBoxCode.Text.Trim().ToUpperInvariant() : null,
                 null,
                 textBoxName.Text.Trim(),
-                string.IsNullOrWhiteSpace(textBoxDescription.Text) ? null : textBoxDescription.Text.Trim(),
+                textBoxDescription.Text.Trim(),
                 dateTimeStart.Value.ToUniversalTime(),
                 dateTimeEnd.Value.ToUniversalTime(),
                 FromDiscountTypeText(comboBoxDiscountType.Text),
@@ -112,6 +117,72 @@ public partial class PersonalOfferEditorForm : Form
         {
             UiErrorHelper.ShowError(this, ex);
         }
+    }
+
+    private bool ValidateEditorFields()
+    {
+        if (string.IsNullOrWhiteSpace(textBoxName.Text))
+        {
+            return ShowValidationError("Название акции или купона обязательно.", textBoxName);
+        }
+
+        if (string.IsNullOrWhiteSpace(textBoxDescription.Text))
+        {
+            return ShowValidationError("Описание акции или купона обязательно.", textBoxDescription);
+        }
+
+        if (dateTimeEnd.Value <= dateTimeStart.Value)
+        {
+            return ShowValidationError("Дата окончания должна быть позже даты начала.", dateTimeEnd);
+        }
+
+        var isCoupon = comboBoxOfferKind.Text == "Купон";
+        if (isCoupon)
+        {
+            if (string.IsNullOrWhiteSpace(textBoxOwnerPhone.Text))
+            {
+                return ShowValidationError("Для купона нужно указать телефон покупателя.", textBoxOwnerPhone);
+            }
+
+            if (string.IsNullOrWhiteSpace(textBoxCode.Text))
+            {
+                return ShowValidationError("Для купона нужно указать промокод.", textBoxCode);
+            }
+        }
+
+        var applicability = FromApplicabilityText(comboBoxApplicability.Text);
+        if (applicability == "Product" && comboBoxProducts.SelectedValue is not int)
+        {
+            return ShowValidationError("Для предложения на товар выберите товар.", comboBoxProducts);
+        }
+
+        if (applicability == "Category" && comboBoxCategories.SelectedValue is not int)
+        {
+            return ShowValidationError("Для предложения на категорию выберите категорию.", comboBoxCategories);
+        }
+
+        if (FromDiscountTypeText(comboBoxDiscountType.Text) == "Fixed"
+            && numericDiscount.Value > 0m
+            && numericMinReceipt.Value <= numericDiscount.Value)
+        {
+            return ShowValidationError(
+                $"Минимальная сумма чека должна быть больше фиксированной скидки минимум на 1 рубль. Для скидки {numericDiscount.Value:0.##} руб. укажите минимальный чек не меньше {numericDiscount.Value + 1m:0.##} руб.",
+                numericMinReceipt);
+        }
+
+        return true;
+    }
+
+    private static bool ShowValidationError(string message, Control control)
+    {
+        MessageBox.Show(
+            control.FindForm(),
+            message,
+            "Проверьте данные",
+            MessageBoxButtons.OK,
+            MessageBoxIcon.Warning);
+        control.Focus();
+        return false;
     }
 
     private void UpdateOfferKindState()

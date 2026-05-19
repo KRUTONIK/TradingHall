@@ -27,7 +27,7 @@ public sealed class DesktopManagerFlowIntegrationTests
         var env = new DesktopFakeEnvironment();
         await env.Auth.LoginAsync("manager", "manager123", CancellationToken.None);
 
-        var created = await env.LoyaltySettings.SaveOfferAsync(new PersonalOfferModel(0, "Active", "TEMP", 1, "Временная", null, DateTime.UtcNow, DateTime.UtcNow.AddDays(1), "Percent", 3m, "Fixed", 0m, "AllReceipt", null, null, 100m), CancellationToken.None);
+        var created = await env.LoyaltySettings.SaveOfferAsync(new PersonalOfferModel(0, "Active", "TEMP", 1, "Временная", "Описание временной акции", DateTime.UtcNow, DateTime.UtcNow.AddDays(1), "Percent", 3m, "Fixed", 0m, "AllReceipt", null, null, 100m), CancellationToken.None);
         await env.LoyaltySettings.DeleteOfferAsync(created.Id, CancellationToken.None);
         var offers = await env.LoyaltySettings.GetRulesAsync("+79990001122", CancellationToken.None);
 

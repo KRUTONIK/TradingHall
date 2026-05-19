@@ -5,6 +5,7 @@ using LoyaltyServer.Application.Common.Validation;
 using LoyaltyServer.Application.Models;
 using LoyaltyServer.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 
 namespace LoyaltyServer.Application.Services;
 
@@ -13,12 +14,14 @@ public sealed class OfferService
     private readonly ILoyaltyDbContext _dbContext;
     private readonly ILoyaltySmsService _smsGateway;
     private readonly ITradingHallErpClient? _erpGateway;
+    private readonly ILogger<OfferService>? _logger;
 
-    public OfferService(ILoyaltyDbContext dbContext, ILoyaltySmsService smsGateway, ITradingHallErpClient? erpGateway = null)
+    public OfferService(ILoyaltyDbContext dbContext, ILoyaltySmsService smsGateway, ITradingHallErpClient? erpGateway = null, ILogger<OfferService>? logger = null)
     {
         _dbContext = dbContext;
         _smsGateway = smsGateway;
         _erpGateway = erpGateway;
+        _logger = logger;
     }
 
     public async Task<OfferDto> CreateAsync(CreateOfferRequest request, string performedBy, string performedRole, CancellationToken cancellationToken)
@@ -37,7 +40,7 @@ public sealed class OfferService
             Code = code,
             OwnerCustomerId = ownerCustomerId,
             Name = request.Name.Trim(),
-            Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim(),
+            Description = request.Description!.Trim(),
             StartDate = request.StartDate,
             EndDate = request.EndDate,
             DiscountType = request.DiscountType,
@@ -94,7 +97,7 @@ public sealed class OfferService
         offer.Code = code;
         offer.OwnerCustomerId = ownerCustomerId;
         offer.Name = request.Name.Trim();
-        offer.Description = string.IsNullOrWhiteSpace(request.Description) ? null : request.Description.Trim();
+        offer.Description = request.Description!.Trim();
         offer.StartDate = request.StartDate;
         offer.EndDate = request.EndDate;
         offer.DiscountType = request.DiscountType;
@@ -274,11 +277,26 @@ public sealed class OfferService
         }
 
         var codePart = string.IsNullOrWhiteSpace(offer.Code) ? string.Empty : $" Код: {offer.Code}.";
-        await _smsGateway.SendTextAsync(
-            customer.Phone,
-            "offer-notification",
-            $"Новое персональное предложение: {offer.Name}.{codePart} Действует до {offer.EndDate:dd.MM.yyyy}.",
-            cancellationToken);
+        try
+        {
+            await _smsGateway.SendTextAsync(
+                customer.Phone,
+                "offer-notification",
+                $"Новое персональное предложение: {offer.Name}.{codePart} Действует до {offer.EndDate:dd.MM.yyyy}.",
+                cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger?.LogWarning(
+                ex,
+                "Offer {OfferId} was saved, but SMS notification to customer {CustomerId} was not sent.",
+                offer.Id,
+                offer.OwnerCustomerId.Value);
+        }
     }
 
     private async Task ArchiveExpiredOffersAsync(DateTime now, string performedBy, string performedRole, CancellationToken cancellationToken)
