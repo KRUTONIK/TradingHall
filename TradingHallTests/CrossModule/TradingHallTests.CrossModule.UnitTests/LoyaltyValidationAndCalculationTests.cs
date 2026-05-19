@@ -57,6 +57,36 @@ public sealed class LoyaltyValidationAndCalculationTests
     }
 
     [Fact]
+    public async Task Calculate_should_cap_requested_bonuses_without_offers_to_keep_one_ruble()
+    {
+        await using var db = UnitTestContexts.CreateLoyaltyDb();
+        SeedCustomer(db, 1, "+79990003101", bonusBalance: 200m);
+        await db.SaveChangesAsync();
+
+        var result = await CalculateAsync(db, "+79990003101", 100m, requestedBonuses: 100m, couponCode: null);
+
+        Assert.Equal(99m, result.SpentBonuses);
+        Assert.Equal(1m, result.FinalAmount);
+        Assert.Contains(result.Warnings ?? Array.Empty<string>(), x => x.Contains("минимум 1 рубль", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Calculate_should_allow_one_ruble_payment_when_discount_and_bonuses_are_capped_together()
+    {
+        await using var db = UnitTestContexts.CreateLoyaltyDb();
+        SeedCustomer(db, 1, "+79990003102", bonusBalance: 100m);
+        db.Offers.Add(Offer(1, "Половина", "Percent", 50m, ownerId: null, code: null));
+        await db.SaveChangesAsync();
+
+        var result = await CalculateAsync(db, "+79990003102", 100m, requestedBonuses: 80m, couponCode: null);
+
+        Assert.Equal(50m, result.DiscountAmount);
+        Assert.Equal(49m, result.SpentBonuses);
+        Assert.Equal(1m, result.FinalAmount);
+        Assert.Contains(result.Warnings ?? Array.Empty<string>(), x => x.Contains("Списание бонусов ограничено", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
     public async Task Calculate_should_publish_detailed_failure_when_coupon_not_found()
     {
         await using var db = UnitTestContexts.CreateLoyaltyDb();
@@ -169,6 +199,22 @@ public sealed class LoyaltyValidationAndCalculationTests
         var ex = Assert.Throws<ValidationExceptionEx>(() => request.Validate());
 
         Assert.Contains("минимум на 1 рубль", ex.Message);
+    }
+
+    [Fact]
+    public void CreateOfferRequest_should_accept_fixed_discount_when_min_receipt_leaves_one_ruble()
+    {
+        var request = ValidOffer(discountType: "Fixed", discountValue: 100m, minReceiptAmount: 101m);
+
+        request.Validate();
+    }
+
+    [Fact]
+    public void CreateOfferRequest_should_accept_discount_less_than_one_hundred_percent()
+    {
+        var request = ValidOffer(discountType: "Percent", discountValue: 99.99m, minReceiptAmount: 0m);
+
+        request.Validate();
     }
 
     [Theory]

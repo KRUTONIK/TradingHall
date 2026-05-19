@@ -73,6 +73,15 @@ public sealed class InputValidatorTests
     }
 
     [Fact]
+    public void ValidateLoyaltyCalculation_should_accept_bonus_redeem_when_one_ruble_left()
+    {
+        var validator = new InputValidator();
+        var items = new[] { new PurchaseItemInput(1, 1m, 100m, 2) };
+
+        validator.ValidateLoyaltyCalculation("POS-01", 100m, 99m, items);
+    }
+
+    [Fact]
     public void ValidateOffer_should_reject_one_hundred_percent_discount()
     {
         var validator = new InputValidator();
@@ -92,6 +101,24 @@ public sealed class InputValidatorTests
         var ex = Assert.Throws<DesktopApiException>(() => validator.ValidateOffer(offer));
 
         Assert.Contains("минимум на 1 рубль", ex.Message);
+    }
+
+    [Fact]
+    public void ValidateOffer_should_accept_fixed_discount_with_minimum_payment_gap()
+    {
+        var validator = new InputValidator();
+        var offer = ValidOffer(discountType: "Fixed", discountValue: 100m, minReceiptAmount: 101m);
+
+        validator.ValidateOffer(offer);
+    }
+
+    [Fact]
+    public void ValidateOffer_should_accept_discount_less_than_one_hundred_percent()
+    {
+        var validator = new InputValidator();
+        var offer = ValidOffer(discountType: "Percent", discountValue: 99.99m, minReceiptAmount: 0m);
+
+        validator.ValidateOffer(offer);
     }
 
     [Theory]

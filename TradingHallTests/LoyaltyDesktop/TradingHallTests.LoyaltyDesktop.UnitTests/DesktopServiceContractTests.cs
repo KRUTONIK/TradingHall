@@ -141,7 +141,7 @@ public sealed class DesktopServiceContractTests
         "AllReceipt",
         null,
         null,
-        0m);
+        11m);
 
 
 

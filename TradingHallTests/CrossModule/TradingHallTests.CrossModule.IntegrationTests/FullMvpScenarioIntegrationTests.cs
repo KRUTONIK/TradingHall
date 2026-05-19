@@ -141,7 +141,7 @@ public sealed class FullMvpScenarioIntegrationTests
             "AllReceipt",
             null,
             null,
-            0m), "manager", "Manager", CancellationToken.None);
+            51m), "manager", "Manager", CancellationToken.None);
 
         Assert.Equal("VIP50", created.Code);
         Assert.Single(sms.Texts);
