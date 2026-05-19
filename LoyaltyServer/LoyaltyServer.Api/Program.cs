@@ -12,8 +12,18 @@ var builder = WebApplication.CreateBuilder(args);
 
 builder.Host.UseSerilog((context, configuration) =>
 {
-    configuration.ReadFrom.Configuration(context.Configuration)
-        .WriteTo.Console();
+    var logDirectory = context.Configuration["Logging:FileDirectory"] ?? "logs";
+    Directory.CreateDirectory(logDirectory);
+
+    configuration
+        .ReadFrom.Configuration(context.Configuration)
+        .WriteTo.Console()
+        .WriteTo.File(
+            path: Path.Combine(logDirectory, "loyalty-server-.log"),
+            rollingInterval: RollingInterval.Day,
+            retainedFileCountLimit: 14,
+            rollOnFileSizeLimit: true,
+            shared: true);
 });
 
 builder.Services.AddControllers();
