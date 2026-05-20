@@ -10,4 +10,5 @@ public sealed record ReceiptStatusDto(
     string? CustomerPhoneSnapshot,
     string? TerminalInfoJson,
     string? CouponPrintJson,
+    string? LastError = null,
     IReadOnlyCollection<ReceiptItemStatusDto>? Items = null);

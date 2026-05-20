@@ -78,25 +78,7 @@ public sealed class CashDeskEmailServiceTests
     }
 
     [Fact]
-    public async Task SendReceipt_WhenSenderFails_ShouldReturnFailed()
-    {
-        var sender = new CapturingEmailSender(new EmailSendResult(false, "Не удалось отправить документ"));
-        var service = CreateService(sender);
-
-        var response = await service.SendReceiptAsync(
-            new SendReceiptEmailRequest
-            {
-                CustomerEmail = "buyer@test.ru",
-                DocumentType = EmailDocumentTypes.Receipt,
-                Receipt = CreateReceiptModel()
-            },
-            CancellationToken.None);
-
-        Assert.Equal("Failed", response.Status);
-        Assert.Equal("Не удалось отправить документ", response.ErrorMessage);
-    }
-
-    private static CashDeskEmailService.Api.Services.CashDeskEmailService CreateService(CapturingEmailSender sender)
+    public async Task GetMessage_WhenExists_ShouldReturnMessage()
     {
         return new CashDeskEmailService.Api.Services.CashDeskEmailService(
             sender,

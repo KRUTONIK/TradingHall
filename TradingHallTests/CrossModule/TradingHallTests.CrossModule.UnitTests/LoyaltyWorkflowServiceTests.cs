@@ -128,8 +128,9 @@ public sealed class LoyaltyWorkflowServiceTests
             new[] { new SaleItemDto(1, 1, 20m, 1) }), CancellationToken.None);
 
         var result = JsonSerializer.Deserialize<CalculateReceiptResult>(publisher.Messages.Single().PayloadJson)!;
-        Assert.Equal(20m, result.SpentBonuses);
-        Assert.Equal(0m, result.FinalAmount);
+        Assert.Equal(19m, result.SpentBonuses);
+        Assert.Equal(1m, result.FinalAmount);
+        Assert.Contains(result.Warnings ?? Array.Empty<string>(), x => x.Contains("минимум 1 рубль", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]

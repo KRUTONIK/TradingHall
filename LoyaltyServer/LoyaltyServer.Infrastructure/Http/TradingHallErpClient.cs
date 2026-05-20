@@ -171,9 +171,13 @@ public sealed class TradingHallErpClient : ITradingHallErpClient
                 ? messageEl.GetString() ?? defaultMessage
                 : root.TryGetProperty("error", out var errorEl)
                     ? errorEl.GetString() ?? defaultMessage
-                    : root.TryGetProperty("details", out var detailsEl)
-                        ? detailsEl.ToString()
-                        : defaultMessage;
+                    : defaultMessage;
+
+            var details = ExtractDetails(root);
+            if (!string.IsNullOrWhiteSpace(details) && !string.Equals(details, message, StringComparison.OrdinalIgnoreCase))
+            {
+                message = $"{message}: {details}";
+            }
 
             return (code, message);
         }
@@ -182,4 +186,31 @@ public sealed class TradingHallErpClient : ITradingHallErpClient
             return (defaultCode, raw);
         }
     }
+    private static string? ExtractDetails(JsonElement root)
+    {
+        if (root.TryGetProperty("lastError", out var lastError) && lastError.ValueKind == JsonValueKind.String)
+        {
+            return lastError.GetString();
+        }
+
+        if (!root.TryGetProperty("details", out var details))
+        {
+            return null;
+        }
+
+        if (details.ValueKind == JsonValueKind.String)
+        {
+            return details.GetString();
+        }
+
+        if (details.ValueKind == JsonValueKind.Object
+            && details.TryGetProperty("lastError", out var nestedLastError)
+            && nestedLastError.ValueKind == JsonValueKind.String)
+        {
+            return nestedLastError.GetString();
+        }
+
+        return details.ToString();
+    }
+
 }

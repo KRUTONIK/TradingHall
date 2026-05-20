@@ -212,7 +212,7 @@ public sealed class LoyaltyServerAdditionalServiceTests
                 "AllReceipt",
                 null,
                 null,
-                0m) { OwnerCustomerPhone = "+79990002014" },
+                51m) { OwnerCustomerPhone = "+79990002014" },
             "manager",
             "Manager",
             CancellationToken.None);

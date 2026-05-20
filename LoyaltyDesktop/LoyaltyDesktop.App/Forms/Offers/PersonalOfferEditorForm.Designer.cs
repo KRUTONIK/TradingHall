@@ -79,7 +79,7 @@ partial class PersonalOfferEditorForm
         Controls.Add(textBoxCode);
         y += 50;
 
-        AddLabel("Название", y);
+        AddLabel("Название *", y);
         textBoxName.Location = new Point(18, y + 18);
         textBoxName.Size = new Size(380, 23);
         textBoxName.MaxLength = 120;
@@ -87,7 +87,7 @@ partial class PersonalOfferEditorForm
         Controls.Add(textBoxName);
         y += 50;
 
-        AddLabel("Описание", y);
+        AddLabel("Описание *", y);
         textBoxDescription.Location = new Point(18, y + 18);
         textBoxDescription.Size = new Size(380, 23);
         textBoxDescription.MaxLength = 500;

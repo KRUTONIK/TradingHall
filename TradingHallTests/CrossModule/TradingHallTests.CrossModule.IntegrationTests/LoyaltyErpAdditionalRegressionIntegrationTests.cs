@@ -67,7 +67,8 @@ public sealed class LoyaltyErpAdditionalRegressionIntegrationTests
             TestContexts.CreateCashierPrincipal(5),
             CancellationToken.None));
 
-        Assert.Contains("coupon_not_found", ex.Message);
+        Assert.Contains("coupon_not_applicable", ex.Message);
+        Assert.Contains("не активен", ex.Message);
         Assert.Equal("Archived", loyaltyDb.Offers.Single(x => x.Code == "VIP50").StatusType);
     }
 
@@ -138,7 +139,7 @@ public sealed class LoyaltyErpAdditionalRegressionIntegrationTests
                 "AllReceipt",
                 null,
                 null,
-                0m) { OwnerCustomerPhone = "+79990003002" },
+                26m) { OwnerCustomerPhone = "+79990003002" },
             "manager",
             "Manager",
             CancellationToken.None);

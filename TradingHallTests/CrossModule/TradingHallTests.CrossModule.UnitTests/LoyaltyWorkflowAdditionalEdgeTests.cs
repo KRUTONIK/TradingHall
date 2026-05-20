@@ -151,7 +151,8 @@ public sealed class LoyaltyWorkflowAdditionalEdgeTests
         await service.HandleCalculateAsync("corr-coupon-owner", NewCalculateCommand(12, "+79990001125", 500m, couponCode: "OWNERONLY"), CancellationToken.None);
 
         var failure = JsonSerializer.Deserialize<LoyaltyFailedEvent>(publisher.Messages.Single().PayloadJson)!;
-        Assert.Equal("coupon_not_found", failure.ErrorCode);
+        Assert.Equal("coupon_not_applicable", failure.ErrorCode);
+        Assert.Contains("другим покупателем", failure.ErrorMessage);
         Assert.Empty(db.Purchases);
     }
 
