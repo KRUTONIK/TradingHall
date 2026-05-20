@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Configuration;
+using System.Text;
 
 namespace LoyaltyDesktop.App;
 
@@ -7,6 +8,8 @@ internal static class Program
     [STAThread]
     private static void Main()
     {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+
         ApplicationConfiguration.Initialize();
 
         var configuration = new ConfigurationBuilder()

@@ -77,16 +77,6 @@ public sealed class CashDeskEmailServiceTests
         Assert.NotEmpty(attachment.ContentBytes);
     }
 
-    [Fact]
-    public async Task GetMessage_WhenExists_ShouldReturnMessage()
-    {
-        return new CashDeskEmailService.Api.Services.CashDeskEmailService(
-            sender,
-            new InMemoryEmailReceiptStorage(),
-            new ReceiptPdfBuilder(),
-            new InvoicePdfBuilder());
-    }
-
     private static ReceiptEmailModel CreateReceiptModel()
     {
         return new ReceiptEmailModel
@@ -145,5 +135,14 @@ public sealed class CashDeskEmailServiceTests
             LastMessage = message;
             return Task.FromResult(_result);
         }
+    }
+
+    private static CashDeskEmailService.Api.Services.CashDeskEmailService CreateService(CapturingEmailSender sender)
+    {
+        return new CashDeskEmailService.Api.Services.CashDeskEmailService(
+            sender,
+            new InMemoryEmailReceiptStorage(),
+            new ReceiptPdfBuilder(),
+            new InvoicePdfBuilder());
     }
 }
