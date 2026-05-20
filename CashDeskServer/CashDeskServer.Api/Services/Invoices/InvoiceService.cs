@@ -9,6 +9,8 @@ public sealed class InvoiceService : IInvoiceService
 {
     private static readonly HashSet<string> CompletedReceiptStatuses = new(StringComparer.OrdinalIgnoreCase)
     {
+        "Paid",
+        "CompletedOffline",
         "Confirmed",
         "Fiscalized",
         "Synced"

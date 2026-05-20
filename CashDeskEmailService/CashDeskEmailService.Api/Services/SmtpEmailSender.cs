@@ -37,6 +37,12 @@ public sealed class SmtpEmailSender : IEmailSender
             return new EmailSendResult(false, "SMTP не настроен");
         }
 
+        var attachmentError = ValidateAttachments(emailMessage.Attachments);
+        if (attachmentError is not null)
+        {
+            return new EmailSendResult(false, attachmentError);
+        }
+
         var host = (_options.SmtpHost ?? string.Empty).Trim();
         var userName = (_options.UserName ?? string.Empty).Trim();
         var fromEmail = (_options.FromEmail ?? string.Empty).Trim();
@@ -45,11 +51,22 @@ public sealed class SmtpEmailSender : IEmailSender
         mimeMessage.From.Add(new MailboxAddress(GetFromName(), fromEmail));
         mimeMessage.To.Add(MailboxAddress.Parse(emailMessage.To));
         mimeMessage.Subject = emailMessage.Subject;
-        mimeMessage.Body = new BodyBuilder
+
+        var bodyBuilder = new BodyBuilder
         {
             HtmlBody = emailMessage.HtmlBody,
             TextBody = emailMessage.TextBody
-        }.ToMessageBody();
+        };
+
+        foreach (var attachment in emailMessage.Attachments)
+        {
+            bodyBuilder.Attachments.Add(
+                attachment.FileName,
+                attachment.ContentBytes,
+                ContentType.Parse(attachment.ContentType));
+        }
+
+        mimeMessage.Body = bodyBuilder.ToMessageBody();
 
         using var client = new SmtpClient
         {
@@ -57,13 +74,14 @@ public sealed class SmtpEmailSender : IEmailSender
         };
 
         _logger.LogInformation(
-            "Отправляем чек по email: to={To}, host={Host}, port={Port}, secureSocketOption={SecureSocketOption}, username={UserName}, from={From}",
+            "Отправляем документ по email: to={To}, host={Host}, port={Port}, secureSocketOption={SecureSocketOption}, username={UserName}, from={From}, attachments={AttachmentCount}",
             emailMessage.To,
             host,
             _options.SmtpPort,
             secureSocketOptions,
             userName,
-            fromEmail);
+            fromEmail,
+            emailMessage.Attachments.Count);
 
         try
         {
@@ -89,7 +107,7 @@ public sealed class SmtpEmailSender : IEmailSender
             await client.SendAsync(mimeMessage, cancellationToken);
             await client.DisconnectAsync(true, cancellationToken);
 
-            _logger.LogInformation("Чек отправлен на email {Email}", emailMessage.To);
+            _logger.LogInformation("Документ отправлен на email {Email}", emailMessage.To);
             return new EmailSendResult(true);
         }
         catch (AuthenticationException ex)
@@ -115,7 +133,7 @@ public sealed class SmtpEmailSender : IEmailSender
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Не удалось отправить письмо на {Email}", emailMessage.To);
-            return new EmailSendResult(false, "Не удалось отправить письмо");
+            return new EmailSendResult(false, "Не удалось отправить документ");
         }
         finally
         {
@@ -124,6 +142,29 @@ public sealed class SmtpEmailSender : IEmailSender
                 await DisconnectQuietlyAsync(client, cancellationToken);
             }
         }
+    }
+
+    private static string? ValidateAttachments(IReadOnlyCollection<EmailAttachment> attachments)
+    {
+        if (attachments.Count == 0)
+        {
+            return "PDF-документ не сформирован";
+        }
+
+        foreach (var attachment in attachments)
+        {
+            if (!string.Equals(attachment.ContentType, "application/pdf", StringComparison.OrdinalIgnoreCase))
+            {
+                return "PDF-документ не сформирован";
+            }
+
+            if (attachment.ContentBytes.Length == 0)
+            {
+                return "PDF-документ не сформирован";
+            }
+        }
+
+        return null;
     }
 
     private string? ValidateOptions()

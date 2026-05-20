@@ -30,10 +30,10 @@ public sealed class ErpClient
             Content = JsonContent.Create(payload, options: JsonOptions)
         };
 
-        using var response = await SendAsync(request, "Не получилось получить ответ от ERP", cancellationToken);
+        using var response = await SendAsync(request, "РќРµ РїРѕР»СѓС‡РёР»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ РѕС‚РІРµС‚ РѕС‚ ERP", cancellationToken);
         return await ReadResponseAsync<CashierLoginResponse>(
             response,
-            "Не получилось получить ответ от ERP",
+            "РќРµ РїРѕР»СѓС‡РёР»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ РѕС‚РІРµС‚ РѕС‚ ERP",
             cancellationToken);
     }
 
@@ -43,8 +43,11 @@ public sealed class ErpClient
         CancellationToken cancellationToken)
     {
         using var request = CreatePostRequest("/api/workstations/ensure", payload, token);
-        using var response = await SendAsync(request, "Не получилось получить ответ от ERP", cancellationToken);
-        return await ReadResponseAsync<EnsureWorkstationResponse>(response, "Не получилось получить ответ от ERP", cancellationToken);
+        using var response = await SendAsync(request, "РќРµ РїРѕР»СѓС‡РёР»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ РѕС‚РІРµС‚ РѕС‚ ERP", cancellationToken);
+        return await ReadResponseAsync<EnsureWorkstationResponse>(
+            response,
+            "РќРµ РїРѕР»СѓС‡РёР»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ РѕС‚РІРµС‚ РѕС‚ ERP",
+            cancellationToken);
     }
 
     public async Task<CalculateReceiptResult> CalculateAsync(
@@ -53,8 +56,11 @@ public sealed class ErpClient
         CancellationToken cancellationToken)
     {
         using var request = CreatePostRequest("/api/sales/calculate", payload, token);
-        using var response = await SendAsync(request, "Не получилось получить ответ от ERP", cancellationToken);
-        return await ReadResponseAsync<CalculateReceiptResult>(response, "Не получилось получить ответ от ERP", cancellationToken);
+        using var response = await SendAsync(request, "РќРµ РїРѕР»СѓС‡РёР»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ РѕС‚РІРµС‚ РѕС‚ ERP", cancellationToken);
+        return await ReadResponseAsync<CalculateReceiptResult>(
+            response,
+            "РќРµ РїРѕР»СѓС‡РёР»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ РѕС‚РІРµС‚ РѕС‚ ERP",
+            cancellationToken);
     }
 
     public async Task<CalculateReceiptResult> SubmitReceiptForLoyaltyAsync(
@@ -63,8 +69,11 @@ public sealed class ErpClient
         CancellationToken cancellationToken)
     {
         using var request = CreatePostRequest("/api/sales/cashdesk/submit", payload, token);
-        using var response = await SendAsync(request, "Не удалось отправить чек в ERP", cancellationToken);
-        return await ReadResponseAsync<CalculateReceiptResult>(response, "Не удалось отправить чек в ERP", cancellationToken);
+        using var response = await SendAsync(request, "РќРµ СѓРґР°Р»РѕСЃСЊ РѕС‚РїСЂР°РІРёС‚СЊ С‡РµРє РІ ERP", cancellationToken);
+        return await ReadResponseAsync<CalculateReceiptResult>(
+            response,
+            "РќРµ СѓРґР°Р»РѕСЃСЊ РѕС‚РїСЂР°РІРёС‚СЊ С‡РµРє РІ ERP",
+            cancellationToken);
     }
 
     public async Task<ErpProductDto?> GetProductByIdAsync(
@@ -84,7 +93,7 @@ public sealed class ErpClient
         using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/sales/{receiptId}");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        using var response = await SendAsync(request, "Не удалось получить обновлённый чек из ERP", cancellationToken);
+        using var response = await SendAsync(request, "РќРµ СѓРґР°Р»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ РѕР±РЅРѕРІР»С‘РЅРЅС‹Р№ С‡РµРє РёР· ERP", cancellationToken);
         if ((int)response.StatusCode == StatusCodes.Status404NotFound)
         {
             return null;
@@ -92,7 +101,7 @@ public sealed class ErpClient
 
         return await ReadResponseAsync<ErpReceiptStatusDto>(
             response,
-            "Не удалось получить обновлённый чек из ERP",
+            "РќРµ СѓРґР°Р»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ РѕР±РЅРѕРІР»С‘РЅРЅС‹Р№ С‡РµРє РёР· ERP",
             cancellationToken);
     }
 
@@ -106,7 +115,7 @@ public sealed class ErpClient
             $"/api/products/by-barcode/{Uri.EscapeDataString(barcode)}");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        using var response = await SendAsync(request, "Не получилось получить товар из ERP", cancellationToken);
+        using var response = await SendAsync(request, "РќРµ РїРѕР»СѓС‡РёР»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ С‚РѕРІР°СЂ РёР· ERP", cancellationToken);
         if ((int)response.StatusCode == StatusCodes.Status404NotFound)
         {
             return null;
@@ -114,7 +123,21 @@ public sealed class ErpClient
 
         return await ReadResponseAsync<ErpProductDto>(
             response,
-            "Не получилось получить товар из ERP",
+            "РќРµ РїРѕР»СѓС‡РёР»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ С‚РѕРІР°СЂ РёР· ERP",
+            cancellationToken);
+    }
+
+    public async Task<IReadOnlyCollection<ErpProductDto>> GetProductsForSyncAsync(
+        string internalSharedKey,
+        CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/products/sync");
+        request.Headers.Add("X-Internal-Key", internalSharedKey);
+
+        using var response = await SendAsync(request, "Не удалось получить товары для локального кеша", cancellationToken);
+        return await ReadResponseAsync<IReadOnlyCollection<ErpProductDto>>(
+            response,
+            "Не удалось получить товары для локального кеша",
             cancellationToken);
     }
 
@@ -124,8 +147,11 @@ public sealed class ErpClient
         CancellationToken cancellationToken)
     {
         using var request = CreatePostRequest("/api/sales/confirm", payload, token);
-        using var response = await SendAsync(request, "Не получилось получить ответ от ERP", cancellationToken);
-        return await ReadResponseAsync<WorkflowResult>(response, "Не получилось получить ответ от ERP", cancellationToken);
+        using var response = await SendAsync(request, "РќРµ РїРѕР»СѓС‡РёР»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ РѕС‚РІРµС‚ РѕС‚ ERP", cancellationToken);
+        return await ReadResponseAsync<WorkflowResult>(
+            response,
+            "РќРµ РїРѕР»СѓС‡РёР»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ РѕС‚РІРµС‚ РѕС‚ ERP",
+            cancellationToken);
     }
 
     public async Task<WorkflowResult> RollbackAsync(
@@ -134,8 +160,29 @@ public sealed class ErpClient
         CancellationToken cancellationToken)
     {
         using var request = CreatePostRequest("/api/sales/rollback", payload, token);
-        using var response = await SendAsync(request, "Не получилось получить ответ от ERP", cancellationToken);
-        return await ReadResponseAsync<WorkflowResult>(response, "Не получилось получить ответ от ERP", cancellationToken);
+        using var response = await SendAsync(request, "РќРµ РїРѕР»СѓС‡РёР»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ РѕС‚РІРµС‚ РѕС‚ ERP", cancellationToken);
+        return await ReadResponseAsync<WorkflowResult>(
+            response,
+            "РќРµ РїРѕР»СѓС‡РёР»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ РѕС‚РІРµС‚ РѕС‚ ERP",
+            cancellationToken);
+    }
+
+    public async Task<WorkflowResult> ImportOfflineReceiptAsync(
+        ErpImportOfflineReceiptRequest payload,
+        string internalSharedKey,
+        CancellationToken cancellationToken)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, "/api/sales/cashdesk/offline-import")
+        {
+            Content = JsonContent.Create(payload, options: JsonOptions)
+        };
+        request.Headers.Add("X-Internal-Key", internalSharedKey);
+
+        using var response = await SendAsync(request, "Не удалось синхронизировать offline-чек с ERP", cancellationToken);
+        return await ReadResponseAsync<WorkflowResult>(
+            response,
+            "Не удалось синхронизировать offline-чек с ERP",
+            cancellationToken);
     }
 
     public async Task<ValidateGiftCertificateResponse> ValidateGiftCertificateAsync(
@@ -144,10 +191,10 @@ public sealed class ErpClient
         CancellationToken cancellationToken)
     {
         using var request = CreatePostRequest("/api/gift-certificates/validate", payload, token);
-        using var response = await SendAsync(request, "Не удалось проверить сертификат в ERP", cancellationToken);
+        using var response = await SendAsync(request, "РќРµ СѓРґР°Р»РѕСЃСЊ РїСЂРѕРІРµСЂРёС‚СЊ СЃРµСЂС‚РёС„РёРєР°С‚ РІ ERP", cancellationToken);
         return await ReadResponseAsync<ValidateGiftCertificateResponse>(
             response,
-            "Не удалось проверить сертификат в ERP",
+            "РќРµ СѓРґР°Р»РѕСЃСЊ РїСЂРѕРІРµСЂРёС‚СЊ СЃРµСЂС‚РёС„РёРєР°С‚ РІ ERP",
             cancellationToken);
     }
 
@@ -171,10 +218,10 @@ public sealed class ErpClient
         using var request = new HttpRequestMessage(HttpMethod.Get, "/api/products");
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
 
-        using var response = await SendAsync(request, "Не получилось получить товар из ERP", cancellationToken);
+        using var response = await SendAsync(request, "РќРµ РїРѕР»СѓС‡РёР»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ С‚РѕРІР°СЂ РёР· ERP", cancellationToken);
         var products = await ReadResponseAsync<IReadOnlyCollection<ErpProductDto>>(
             response,
-            "Не получилось получить товар из ERP",
+            "РќРµ РїРѕР»СѓС‡РёР»РѕСЃСЊ РїРѕР»СѓС‡РёС‚СЊ С‚РѕРІР°СЂ РёР· ERP",
             cancellationToken);
 
         return products;
@@ -237,7 +284,7 @@ public sealed class ErpClient
             var error = ExtractErrorMessage(content);
             var details = ExtractErrorDetails(content);
             _logger.LogWarning(
-                "ERP вернула ошибку: statusCode={StatusCode}, error={Error}, details={Details}, body={Body}",
+                "ERP РІРµСЂРЅСѓР»Р° РѕС€РёР±РєСѓ: statusCode={StatusCode}, error={Error}, details={Details}, body={Body}",
                 (int)response.StatusCode,
                 error ?? "-",
                 details ?? "-",

@@ -6,6 +6,8 @@ namespace CashDeskDesktop.App.Forms;
 
 public sealed class PaymentForm : Form
 {
+    private static readonly TimeSpan StripePollingTimeout = TimeSpan.FromMinutes(3);
+
     private readonly CashDeskApiClient _api;
     private readonly NumericUpDown _amountBox = new();
     private readonly ComboBox _paymentTypeBox = new();
@@ -284,28 +286,88 @@ public sealed class PaymentForm : Form
     private async Task StartCardPaymentAsync(decimal amount)
     {
         StopCardPaymentPolling();
-        _waitingCardPayment = true;
-        UpdatePaymentInputState();
+        SetStripeWaitingState(true);
         _acquiringStatusLabel.Text = "Создаём платёж Stripe...";
 
-        var payment = await _api.Payment.CreateCardPaymentAsync(UpdatedReceipt.LocalReceiptId, amount);
+        CreateCardPaymentResponse payment;
+        try
+        {
+            payment = await _api.Payment.CreateCardPaymentAsync(UpdatedReceipt.LocalReceiptId, amount);
+        }
+        catch (ApiException ex)
+        {
+            RestorePaymentInputState();
+            MessageBox.Show(
+                $"Не удалось создать платёж Stripe. Вы можете выбрать другой способ оплаты.{Environment.NewLine}{Environment.NewLine}{ex.Message}",
+                "Оплата картой",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            return;
+        }
+
         var checkoutUrl = string.IsNullOrWhiteSpace(payment.CheckoutUrl)
             ? payment.ConfirmationUrl
             : payment.CheckoutUrl;
         if (string.IsNullOrWhiteSpace(checkoutUrl))
         {
-            _waitingCardPayment = false;
-            UpdatePaymentInputState();
-            MessageBox.Show("Stripe не вернул ссылку на оплату", "Оплата картой", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            RestorePaymentInputState();
+            MessageBox.Show(
+                "Не удалось создать платёж Stripe. Вы можете выбрать другой способ оплаты.",
+                "Оплата картой",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
             return;
         }
 
-        OpenPaymentPage(checkoutUrl);
+        try
+        {
+            OpenPaymentPage(checkoutUrl);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+            Console.WriteLine(ex);
+            RestorePaymentInputState();
+            MessageBox.Show(
+                "Не удалось открыть Stripe Checkout. Вы можете выбрать другой способ оплаты.",
+                "Оплата картой",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+            return;
+        }
+
         _acquiringStatusLabel.Text = "Ожидаем оплату через Stripe...";
         MessageBox.Show("Откройте страницу оплаты в браузере", "Оплата картой", MessageBoxButtons.OK, MessageBoxIcon.Information);
 
         _cardPaymentPollingCts = new CancellationTokenSource();
-        await PollCardPaymentAsync(payment.PaymentId, _cardPaymentPollingCts.Token);
+        try
+        {
+            await PollCardPaymentAsync(payment.PaymentId, _cardPaymentPollingCts.Token);
+        }
+        catch (OperationCanceledException) when (_cardPaymentPollingCts?.IsCancellationRequested == true)
+        {
+            RestorePaymentInputState();
+        }
+        catch (ApiException ex)
+        {
+            RestorePaymentInputState();
+            MessageBox.Show(
+                $"Не удалось проверить платёж Stripe. Вы можете выбрать другой способ оплаты.{Environment.NewLine}{Environment.NewLine}{ex.Message}",
+                "Оплата картой",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+        }
+        catch (Exception ex)
+        {
+            Debug.WriteLine(ex);
+            Console.WriteLine(ex);
+            RestorePaymentInputState();
+            MessageBox.Show(
+                "Не удалось завершить оплату Stripe. Вы можете выбрать другой способ оплаты.",
+                "Оплата картой",
+                MessageBoxButtons.OK,
+                MessageBoxIcon.Warning);
+        }
     }
 
     private async Task PollCardPaymentAsync(string paymentId, CancellationToken cancellationToken)
@@ -316,32 +378,32 @@ public sealed class PaymentForm : Form
             var status = await _api.Payment.GetCardPaymentStatusAsync(paymentId, cancellationToken);
             _acquiringStatusLabel.Text = status.Message;
 
+            if (status.Receipt is not null)
+            {
+                UpdatedReceipt = status.Receipt;
+            }
+
             if (status.Status == "Succeeded" && status.Paid)
             {
-                if (status.Receipt is not null)
-                {
-                    UpdatedReceipt = status.Receipt;
-                }
-
-                _waitingCardPayment = false;
+                StopCardPaymentPolling();
                 RefreshPaymentView();
                 MessageBox.Show("Оплата картой прошла успешно", "Оплата картой", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
-            if (status.Status is "Canceled" or "Failed")
+            if (IsTerminalStripeStatus(status.Status))
             {
-                _waitingCardPayment = false;
+                RestorePaymentInputState();
                 RefreshPaymentView();
-                MessageBox.Show(status.Message, "Оплата картой", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                MessageBox.Show(BuildStripeTerminalMessage(status.Status, status.Message), "Оплата картой", MessageBoxButtons.OK, MessageBoxIcon.Warning);
                 return;
             }
 
-            if (DateTime.UtcNow - startedAt > TimeSpan.FromMinutes(3))
+            if (DateTime.UtcNow - startedAt > StripePollingTimeout)
             {
-                _waitingCardPayment = false;
+                RestorePaymentInputState();
                 RefreshPaymentView();
-                MessageBox.Show("Платёж пока не завершён", "Оплата картой", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show("Платёж Stripe пока не подтверждён. Можно повторить проверку позже или выбрать другой способ оплаты.", "Оплата картой", MessageBoxButtons.OK, MessageBoxIcon.Information);
                 return;
             }
 
@@ -372,7 +434,8 @@ public sealed class PaymentForm : Form
         IsConfirmed = true;
         RefreshPaymentView();
 
-        if (string.Equals(UpdatedReceipt.Status, "SyncPending", StringComparison.OrdinalIgnoreCase))
+        if (UpdatedReceipt.IsOfflineCreated
+            && UpdatedReceipt.SyncStatus is "Pending" or "Processing" or "Failed")
         {
             MessageBox.Show(
                 "ERP сейчас недоступна, чек сохранён локально и будет отправлен позже",
@@ -512,16 +575,26 @@ public sealed class PaymentForm : Form
         }
         catch (ApiException ex)
         {
+            if (_waitingCardPayment)
+            {
+                RestorePaymentInputState();
+            }
+
             MessageBox.Show(ex.Message, "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         catch (OperationCanceledException) when (_cardPaymentPollingCts?.IsCancellationRequested == true)
         {
-            _acquiringStatusLabel.Text = string.Empty;
+            RestorePaymentInputState();
         }
         catch (Exception ex)
         {
             Debug.WriteLine(ex);
             Console.WriteLine(ex);
+            if (_waitingCardPayment)
+            {
+                RestorePaymentInputState();
+            }
+
             MessageBox.Show("Не удалось выполнить оплату. Подробности выведены в Debug.", "Ошибка", MessageBoxButtons.OK, MessageBoxIcon.Warning);
         }
         finally
@@ -532,15 +605,53 @@ public sealed class PaymentForm : Form
 
     private void StopCardPaymentPolling()
     {
-        if (_cardPaymentPollingCts is null)
+        var cancellationSource = _cardPaymentPollingCts;
+        if (cancellationSource is null)
         {
+            _waitingCardPayment = false;
             return;
         }
 
-        _cardPaymentPollingCts.Cancel();
-        _cardPaymentPollingCts.Dispose();
         _cardPaymentPollingCts = null;
+        cancellationSource.Cancel();
+        cancellationSource.Dispose();
         _waitingCardPayment = false;
+    }
+
+    private void SetStripeWaitingState(bool isWaiting)
+    {
+        _waitingCardPayment = isWaiting;
+        if (!isWaiting)
+        {
+            _acquiringStatusLabel.Text = string.Empty;
+        }
+
+        UpdatePaymentInputState();
+    }
+
+    private void RestorePaymentInputState()
+    {
+        StopCardPaymentPolling();
+        SetStripeWaitingState(false);
+    }
+
+    private static bool IsTerminalStripeStatus(string? status)
+    {
+        return status is "Failed" or "Canceled" or "Expired" or "AlreadyPaid" or "Ignored" or "Conflict";
+    }
+
+    private static string BuildStripeTerminalMessage(string? status, string? serverMessage)
+    {
+        return status switch
+        {
+            "Canceled" => "Платёж Stripe отменён. Вы можете выбрать другой способ оплаты.",
+            "Expired" => "Платёж Stripe истёк. Вы можете выбрать другой способ оплаты.",
+            "AlreadyPaid" or "Ignored" or "Conflict" => "Чек уже оплачен другим способом.",
+            "Failed" when !string.IsNullOrWhiteSpace(serverMessage) => $"{serverMessage}{Environment.NewLine}Вы можете выбрать другой способ оплаты.",
+            "Failed" => "Платёж Stripe не завершён. Вы можете выбрать другой способ оплаты.",
+            _ when !string.IsNullOrWhiteSpace(serverMessage) => serverMessage,
+            _ => "Платёж Stripe не завершён. Вы можете выбрать другой способ оплаты."
+        };
     }
 
     private static string TranslatePaymentType(string? paymentType)
@@ -610,3 +721,4 @@ public sealed class PaymentForm : Form
         string BurnedAmount,
         string PaidAt);
 }
+

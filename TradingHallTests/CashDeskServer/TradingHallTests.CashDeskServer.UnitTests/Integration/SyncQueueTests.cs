@@ -30,7 +30,8 @@ public sealed class SyncQueueTests
         var receiptResponse = await client.GetAsync($"/api/cash/receipts/{calculation.Receipt.LocalReceiptId}");
         Assert.Equal(HttpStatusCode.OK, receiptResponse.StatusCode);
         var receipt = await AssertHelper.ReadJsonAsync<LocalReceipt>(receiptResponse);
-        Assert.Equal("SyncPending", receipt.Status);
+        Assert.Equal("Paid", receipt.Status);
+        Assert.Equal("Pending", receipt.SyncStatus);
 
         var statusResponse = await client.GetAsync("/api/local-db/status");
         Assert.Equal(HttpStatusCode.OK, statusResponse.StatusCode);

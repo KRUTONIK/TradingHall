@@ -88,9 +88,31 @@ public sealed record ErpReceiptPaymentRequest(
     string PaymentType,
     decimal Amount,
     DateTime PaidAt,
-    string? CertificateCode = null);
+    string? CertificateCode = null,
+    string? ExternalProvider = null,
+    string? ExternalPaymentId = null);
 
 public sealed record ErpRollbackReceiptRequest(int ReceiptId, string WorkstationCode, string Reason, string? CorrelationId = null);
+
+public sealed record ErpImportOfflineReceiptRequest(
+    string DeviceCode,
+    decimal InitialAmount,
+    decimal FinalAmount,
+    string WorkstationCode,
+    IReadOnlyCollection<CashItemRequest> Items,
+    string? LocalReceiptId = null,
+    string? CashierLogin = null,
+    string? CashierName = null,
+    string? ShiftId = null,
+    string? CustomerPhone = null,
+    string? PaymentType = null,
+    decimal? PaidAmount = null,
+    DateTime? PaidAt = null,
+    IReadOnlyCollection<ErpReceiptPaymentRequest>? Payments = null,
+    bool IsOfflineReceipt = true,
+    bool LoyaltyApplied = false,
+    DateTime? CreatedAt = null,
+    string? CorrelationId = null);
 
 public sealed record CalculateReceiptResponse(LocalReceipt Receipt, CalculateReceiptResult ErpResult);
 
@@ -143,7 +165,11 @@ public sealed record ErpProductDto(
     int Id,
     string Name,
     decimal Price,
-    string? Barcode);
+    string? Barcode,
+    string Unit = "pcs",
+    bool IsWeighted = false,
+    bool IsActive = true,
+    DateTime? UpdatedAt = null);
 
 public sealed class ErpReceiptStatusDto
 {
@@ -187,7 +213,15 @@ public sealed class LocalReceipt
     public string? LastSyncError { get; set; }
     public DateTime? SyncedAt { get; set; }
     public int SyncTryCount { get; set; }
+    public bool IsOfflineCreated { get; set; }
 }
+
+public sealed record CashDeskStatusResponse(
+    string Mode,
+    bool ErpAvailable,
+    DateTime? LastErpCheckAt,
+    DateTime? LastProductCacheUpdateAt,
+    int CachedProductsCount);
 
 public sealed record LocalReceiptPaymentDto(
     int Id,
@@ -277,6 +311,8 @@ public sealed record CouponPrintDto(
 
 public sealed class WorkflowResult
 {
+    public bool Success { get; set; } = true;
+    public int ErpReceiptId { get; set; }
     public int ReceiptId { get; set; }
     public string Status { get; set; } = string.Empty;
     public string Message { get; set; } = string.Empty;

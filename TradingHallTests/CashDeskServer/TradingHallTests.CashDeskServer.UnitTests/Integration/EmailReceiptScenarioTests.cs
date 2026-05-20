@@ -12,7 +12,7 @@ namespace TradingHallTests.CashDeskServerTests.UnitTests.Integration;
 public sealed class EmailReceiptScenarioTests
 {
     [Fact]
-    public async Task SendEmailReceipt_WhenReceiptConfirmed_ShouldSendEmail()
+    public async Task SendEmailReceipt_WhenReceiptConfirmed_ShouldSendPdfRequest()
     {
         using var factory = new CashDeskTestFactory();
         using var client = factory.CreateClient();
@@ -24,25 +24,34 @@ public sealed class EmailReceiptScenarioTests
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var result = await response.Content.ReadFromJsonAsync<SendEmailReceiptResponse>();
-        Assert.Equal("Sent", result!.EmailResult.Status);
+        Assert.Equal("Sent", result!.Status);
         Assert.Equal("buyer@test.ru", result.EmailResult.CustomerEmail);
+        Assert.StartsWith("receipt_", result.AttachmentName);
         Assert.NotNull(factory.LastEmailRequest);
-        Assert.Contains("КАССОВЫЙ ЧЕК", factory.LastEmailRequest!.ReceiptText);
+        Assert.Equal(EmailDocumentTypes.Receipt, factory.LastEmailRequest!.DocumentType);
+        Assert.NotNull(factory.LastEmailRequest.Receipt);
+        Assert.NotEmpty(factory.LastEmailRequest.Receipt!.Items);
     }
 
     [Fact]
-    public async Task SendEmailReceipt_WhenReceiptFiscalized_ShouldSendEmail()
+    public async Task SendInvoiceEmail_WhenReceiptConfirmed_ShouldSendPdfRequest()
     {
         using var factory = new CashDeskTestFactory();
         using var client = factory.CreateClient();
         var receiptId = await CreateConfirmedReceiptAsync(client);
-        await CashDeskTestHelper.FiscalizeAsync(client, receiptId);
 
         var response = await client.PostAsJsonAsync(
-            $"/api/receipts/{receiptId}/send-email",
+            $"/api/receipts/{receiptId}/send-invoice-email",
             new SendEmailReceiptRequest { CustomerEmail = "buyer@test.ru" });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await response.Content.ReadFromJsonAsync<SendEmailReceiptResponse>();
+        Assert.Equal("Sent", result!.Status);
+        Assert.StartsWith("invoice_", result.AttachmentName);
+        Assert.NotNull(factory.LastEmailRequest);
+        Assert.Equal(EmailDocumentTypes.Invoice, factory.LastEmailRequest!.DocumentType);
+        Assert.NotNull(factory.LastEmailRequest.Invoice);
+        Assert.NotEmpty(factory.LastEmailRequest.Invoice!.Items);
     }
 
     [Fact]
@@ -73,7 +82,7 @@ public sealed class EmailReceiptScenarioTests
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync();
-        Assert.Contains("Электронный чек можно отправить только по завершённому чеку", body);
+        Assert.Contains("Чек ещё не оплачен", body);
     }
 
     [Fact]
@@ -89,11 +98,11 @@ public sealed class EmailReceiptScenarioTests
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         var body = await response.Content.ReadAsStringAsync();
-        Assert.Contains("Email покупателя указан неверно", body);
+        Assert.Contains("Некорректный email", body);
     }
 
     [Fact]
-    public async Task SendEmailReceipt_WhenIncludeInvoiceTrue_ShouldAttachInvoiceText()
+    public async Task SendEmailReceipt_WhenSuccess_ShouldSaveLogWithAttachmentMetadata()
     {
         using var factory = new CashDeskTestFactory();
         using var client = factory.CreateClient();
@@ -101,22 +110,29 @@ public sealed class EmailReceiptScenarioTests
 
         var response = await client.PostAsJsonAsync(
             $"/api/receipts/{receiptId}/send-email",
-            new SendEmailReceiptRequest { CustomerEmail = "buyer@test.ru", IncludeInvoice = true });
+            new SendEmailReceiptRequest { CustomerEmail = "buyer@test.ru" });
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.NotNull(factory.LastEmailRequest);
-        Assert.Contains("ТОВАРНАЯ НАКЛАДНАЯ", factory.LastEmailRequest!.InvoiceText);
+
+        var options = new DbContextOptionsBuilder<CashDeskLocalDbContext>()
+            .UseSqlite($"Data Source={factory.DbPath}")
+            .Options;
+        await using var db = new CashDeskLocalDbContext(options);
+        var log = await db.LocalEmailReceiptLogs.SingleAsync(x => x.LocalReceiptId == receiptId);
+        Assert.Equal("Sent", log.Status);
+        Assert.Equal("Receipt", log.DocumentType);
+        Assert.StartsWith("receipt_", log.AttachmentFileName);
     }
 
     [Fact]
-    public async Task SendEmailReceipt_WhenEmailServiceUnavailable_ShouldSaveFailedLog()
+    public async Task SendInvoiceEmail_WhenEmailServiceUnavailable_ShouldSaveFailedLog()
     {
         using var factory = new CashDeskTestFactory { EmailServiceUnavailable = true };
         using var client = factory.CreateClient();
         var receiptId = await CreateConfirmedReceiptAsync(client);
 
         var response = await client.PostAsJsonAsync(
-            $"/api/receipts/{receiptId}/send-email",
+            $"/api/receipts/{receiptId}/send-invoice-email",
             new SendEmailReceiptRequest { CustomerEmail = "buyer@test.ru" });
 
         Assert.Equal(HttpStatusCode.Accepted, response.StatusCode);
@@ -127,6 +143,8 @@ public sealed class EmailReceiptScenarioTests
         await using var db = new CashDeskLocalDbContext(options);
         var log = await db.LocalEmailReceiptLogs.SingleAsync(x => x.LocalReceiptId == receiptId);
         Assert.Equal("Failed", log.Status);
+        Assert.Equal("Invoice", log.DocumentType);
+        Assert.StartsWith("invoice_", log.AttachmentFileName);
         Assert.Equal("buyer@test.ru", log.CustomerEmail);
     }
 

@@ -7,11 +7,19 @@ public sealed class CashDeskEmailService : ICashDeskEmailService
 {
     private readonly IEmailSender _emailSender;
     private readonly IEmailReceiptStorage _storage;
+    private readonly IReceiptPdfBuilder _receiptPdfBuilder;
+    private readonly IInvoicePdfBuilder _invoicePdfBuilder;
 
-    public CashDeskEmailService(IEmailSender emailSender, IEmailReceiptStorage storage)
+    public CashDeskEmailService(
+        IEmailSender emailSender,
+        IEmailReceiptStorage storage,
+        IReceiptPdfBuilder receiptPdfBuilder,
+        IInvoicePdfBuilder invoicePdfBuilder)
     {
         _emailSender = emailSender;
         _storage = storage;
+        _receiptPdfBuilder = receiptPdfBuilder;
+        _invoicePdfBuilder = invoicePdfBuilder;
     }
 
     public async Task<SendReceiptEmailResponse> SendReceiptAsync(
@@ -19,40 +27,28 @@ public sealed class CashDeskEmailService : ICashDeskEmailService
         CancellationToken cancellationToken)
     {
         var now = DateTime.UtcNow;
-        var message = new EmailReceiptMessage
-        {
-            MessageId = Guid.NewGuid().ToString("N"),
-            LocalReceiptId = request.LocalReceiptId,
-            ErpReceiptId = request.ErpReceiptId,
-            CustomerEmail = request.CustomerEmail.Trim(),
-            Subject = string.IsNullOrWhiteSpace(request.Subject)
-                ? $"Ваш чек №{request.LocalReceiptId}"
-                : request.Subject.Trim(),
-            ReceiptText = request.ReceiptText,
-            InvoiceText = request.InvoiceText,
-            CashierName = request.CashierName,
-            WorkstationCode = request.WorkstationCode,
-            InitialAmount = request.InitialAmount,
-            DiscountAmount = request.DiscountAmount,
-            TotalAmount = request.TotalAmount,
-            Items = request.Items,
-            Payments = request.Payments,
-            LoyaltyCustomerName = request.LoyaltyCustomerName,
-            SpentBonuses = request.SpentBonuses,
-            EarnedBonuses = request.EarnedBonuses,
-            TerminalMessage = request.TerminalMessage,
-            Status = "Created",
-            CreatedAt = now
-        };
-
+        var message = DocumentEmailBuilder.CreateMessage(request, now);
         await _storage.SaveAsync(message, cancellationToken);
 
         try
         {
-            var emailResult = await _emailSender.SendAsync(
-                ReceiptEmailBuilder.Build(message),
-                cancellationToken);
+            var pdfBytes = await BuildPdfAsync(message, cancellationToken);
+            if (pdfBytes.Length == 0)
+            {
+                message.Status = "Failed";
+                message.ErrorMessage = "PDF-документ не сформирован";
+                await _storage.SaveAsync(message, cancellationToken);
+                return ToResponse(message);
+            }
 
+            var email = DocumentEmailBuilder.BuildEmailMessage(
+                message,
+                new EmailAttachment(
+                    message.AttachmentName,
+                    "application/pdf",
+                    pdfBytes));
+
+            var emailResult = await _emailSender.SendAsync(email, cancellationToken);
             if (emailResult.Success)
             {
                 message.Status = "Sent";
@@ -62,7 +58,7 @@ public sealed class CashDeskEmailService : ICashDeskEmailService
             else
             {
                 message.Status = "Failed";
-                message.ErrorMessage = emailResult.ErrorMessage ?? "Не удалось отправить чек";
+                message.ErrorMessage = emailResult.ErrorMessage ?? "Не удалось отправить документ";
             }
         }
         catch (Exception ex)
@@ -85,6 +81,18 @@ public sealed class CashDeskEmailService : ICashDeskEmailService
         return _storage.GetAllAsync(cancellationToken);
     }
 
+    private async Task<byte[]> BuildPdfAsync(EmailReceiptMessage message, CancellationToken cancellationToken)
+    {
+        return message.DocumentType switch
+        {
+            EmailDocumentTypes.Receipt when message.Receipt is not null
+                => await _receiptPdfBuilder.BuildReceiptPdfAsync(message.Receipt, cancellationToken),
+            EmailDocumentTypes.Invoice when message.Invoice is not null
+                => await _invoicePdfBuilder.BuildInvoicePdfAsync(message.Invoice, cancellationToken),
+            _ => throw new InvalidOperationException("PDF-документ не сформирован")
+        };
+    }
+
     private static SendReceiptEmailResponse ToResponse(EmailReceiptMessage message)
     {
         return new SendReceiptEmailResponse(
@@ -93,6 +101,8 @@ public sealed class CashDeskEmailService : ICashDeskEmailService
             message.CustomerEmail,
             message.CreatedAt,
             message.SentAt,
-            message.ErrorMessage);
+            message.ErrorMessage,
+            message.AttachmentName,
+            message.DocumentType);
     }
 }

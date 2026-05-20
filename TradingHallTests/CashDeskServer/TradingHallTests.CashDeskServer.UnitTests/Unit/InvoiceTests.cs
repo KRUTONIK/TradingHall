@@ -59,7 +59,6 @@ public sealed class InvoiceTests
     [Theory]
     [InlineData("Draft")]
     [InlineData("ReadyForPayment")]
-    [InlineData("Paid")]
     [InlineData("RolledBack")]
     public async Task CreateInvoice_WhenReceiptIsNotFinished_ShouldReturnError(string status)
     {

@@ -6,8 +6,11 @@ using TradingHallERP.Api.Controllers;
 using TradingHallERP.Domain.Entities;
 using TradingHallERP.Infrastructure.Persistence;
 using TradingHallERP.Infrastructure.Security;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using System.Text.Json;
 using Xunit;
 
 namespace TradingHallTests.TradingHallERPTests.UnitTests;
@@ -123,7 +126,7 @@ public sealed class ErpAuthAndWorkstationTests
             CreatedAt = DateTime.UtcNow
         });
         await db.SaveChangesAsync();
-        var controller = new ProductsController(db);
+        var controller = CreateProductsController(db);
 
         var result = await controller.GetByBarcode("100000000001", CancellationToken.None);
 
@@ -137,11 +140,41 @@ public sealed class ErpAuthAndWorkstationTests
     public async Task ProductsController_GetByBarcode_WhenProductDoesNotExist_ShouldReturnNotFound()
     {
         await using var db = CreateDb();
-        var controller = new ProductsController(db);
+        var controller = CreateProductsController(db);
 
         var result = await controller.GetByBarcode("unknown", CancellationToken.None);
 
         Assert.IsType<NotFoundObjectResult>(result);
+    }
+
+    [Fact]
+    public async Task ProductsController_GetForSync_WhenInternalKeyIsValid_ShouldReturnProductsForCache()
+    {
+        await using var db = CreateDb();
+        db.Products.Add(new Product
+        {
+            Id = 1,
+            Name = "РњРѕР»РѕРєРѕ",
+            Barcode = "100000000001",
+            CategoryId = 1,
+            Price = 95m,
+            CreatedAt = DateTime.UtcNow
+        });
+        await db.SaveChangesAsync();
+
+        var controller = CreateProductsController(db);
+        controller.ControllerContext = new ControllerContext
+        {
+            HttpContext = new DefaultHttpContext()
+        };
+        controller.ControllerContext.HttpContext.Request.Headers["X-Internal-Key"] = "internal-shared-key";
+
+        var result = await controller.GetForSync(CancellationToken.None);
+
+        var ok = Assert.IsType<OkObjectResult>(result);
+        Assert.NotNull(ok.Value);
+        var payload = JsonSerializer.Serialize(ok.Value);
+        Assert.Contains("100000000001", payload, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -212,6 +245,18 @@ public sealed class ErpAuthAndWorkstationTests
             .UseInMemoryDatabase(Guid.NewGuid().ToString())
             .Options;
         return new ErpDbContext(options);
+    }
+
+    private static ProductsController CreateProductsController(ErpDbContext db)
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["InternalApi:SharedKey"] = "internal-shared-key"
+            })
+            .Build();
+
+        return new ProductsController(db, configuration);
     }
 
     private static GiftCertificate CreateCertificate(

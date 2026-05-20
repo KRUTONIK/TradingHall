@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using CashDeskServer.Api.Clients;
 using CashDeskServer.Api.Infrastructure.Persistence;
+using CashDeskServer.Api.Models.Cash;
 using CashDeskServer.Api.Models.EmailReceipts;
 using CashDeskServer.Api.Models.Messaging;
 using Microsoft.AspNetCore.Http;
@@ -28,9 +29,11 @@ internal sealed class CashDeskTestFactory : WebApplicationFactory<Program>
     }
 
     public string DbPath { get; }
+    public bool ErpUnavailable { get; set; }
     public bool ErpUnavailableOnConfirm { get; set; }
     public bool EmailServiceUnavailable { get; set; }
     public SendReceiptEmailRequest? LastEmailRequest { get; private set; }
+    public ErpImportOfflineReceiptRequest? LastOfflineImportRequest { get; private set; }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
@@ -42,9 +45,19 @@ internal sealed class CashDeskTestFactory : WebApplicationFactory<Program>
             {
                 ["ConnectionStrings:CashDeskLocalDb"] = $"Data Source={DbPath}",
                 ["Erp:BaseUrl"] = "http://erp-test",
+                ["Erp:InternalSharedKey"] = "internal-shared-key",
+                ["InternalApi:SharedKey"] = "internal-shared-key",
                 ["Sync:Enabled"] = "false",
                 ["RabbitMq:Enabled"] = "false",
-                ["Sync:MaxTryCount"] = "3"
+                ["Sync:MaxTryCount"] = "3",
+                ["ProductCache:Enabled"] = "true",
+                ["ProductCache:RefreshIntervalSeconds"] = "300",
+                ["ProductCache:ErpTimeoutSeconds"] = "1",
+                ["ProductCache:AllowOfflineMode"] = "true",
+                ["OfflineMode:Enabled"] = "true",
+                ["OfflineMode:AllowCash"] = "true",
+                ["OfflineMode:AllowCard"] = "true",
+                ["OfflineMode:AllowCertificate"] = "false"
             });
         });
 
@@ -95,7 +108,11 @@ internal sealed class CashDeskTestFactory : WebApplicationFactory<Program>
                 Status = "Sent",
                 CustomerEmail = request.CustomerEmail,
                 CreatedAt = DateTime.UtcNow,
-                SentAt = DateTime.UtcNow
+                SentAt = DateTime.UtcNow,
+                AttachmentName = string.Equals(request.DocumentType, EmailDocumentTypes.Invoice, StringComparison.OrdinalIgnoreCase)
+                    ? $"invoice_{request.Invoice?.LocalReceiptId}.pdf"
+                    : $"receipt_{request.Receipt?.LocalReceiptId}.pdf",
+                DocumentType = request.DocumentType
             });
         }
     }
@@ -106,6 +123,11 @@ internal sealed class CashDeskTestFactory : WebApplicationFactory<Program>
 
         if (path == "/health/live")
         {
+            if (ErpUnavailable)
+            {
+                return await JsonAsync(HttpStatusCode.ServiceUnavailable, new { error = "ERP unavailable" });
+            }
+
             return await JsonAsync(HttpStatusCode.OK, new { status = "Alive" });
         }
 
@@ -143,6 +165,11 @@ internal sealed class CashDeskTestFactory : WebApplicationFactory<Program>
 
         if (path == "/api/products")
         {
+            if (ErpUnavailable)
+            {
+                return await JsonAsync(HttpStatusCode.ServiceUnavailable, new { error = "ERP unavailable" });
+            }
+
             return await JsonAsync(HttpStatusCode.OK, new[]
             {
                 new { id = 1, name = "Молоко", price = 50m, barcode = "4600000000010" },
@@ -150,8 +177,88 @@ internal sealed class CashDeskTestFactory : WebApplicationFactory<Program>
             });
         }
 
+        if (path == "/api/products/sync")
+        {
+            if (ErpUnavailable)
+            {
+                return await JsonAsync(HttpStatusCode.ServiceUnavailable, new { error = "ERP unavailable" });
+            }
+
+            return await JsonAsync(HttpStatusCode.OK, new[]
+            {
+                new
+                {
+                    id = 1,
+                    name = "РњРѕР»РѕРєРѕ",
+                    price = 50m,
+                    barcode = "4600000000010",
+                    unit = "pcs",
+                    isWeighted = false,
+                    isActive = true,
+                    updatedAt = DateTime.UtcNow.AddMinutes(-5)
+                },
+                new
+                {
+                    id = 2,
+                    name = "РҐР»РµР±",
+                    price = 30m,
+                    barcode = "4600000000027",
+                    unit = "pcs",
+                    isWeighted = false,
+                    isActive = true,
+                    updatedAt = DateTime.UtcNow.AddMinutes(-3)
+                }
+            });
+        }
+
+        if (path is not null && path.StartsWith("/api/products/by-barcode/", StringComparison.Ordinal))
+        {
+            if (ErpUnavailable)
+            {
+                return await JsonAsync(HttpStatusCode.ServiceUnavailable, new { error = "ERP unavailable" });
+            }
+
+            var barcode = Uri.UnescapeDataString(path["/api/products/by-barcode/".Length..]);
+            if (barcode == "4600000000010")
+            {
+                return await JsonAsync(HttpStatusCode.OK, new
+                {
+                    id = 1,
+                    name = "РњРѕР»РѕРєРѕ",
+                    price = 50m,
+                    barcode = "4600000000010",
+                    unit = "pcs",
+                    isWeighted = false,
+                    isActive = true,
+                    updatedAt = DateTime.UtcNow.AddMinutes(-5)
+                });
+            }
+
+            if (barcode == "4600000000027")
+            {
+                return await JsonAsync(HttpStatusCode.OK, new
+                {
+                    id = 2,
+                    name = "РҐР»РµР±",
+                    price = 30m,
+                    barcode = "4600000000027",
+                    unit = "pcs",
+                    isWeighted = false,
+                    isActive = true,
+                    updatedAt = DateTime.UtcNow.AddMinutes(-3)
+                });
+            }
+
+            return await JsonAsync(HttpStatusCode.NotFound, new { error = $"Product {barcode} not found" });
+        }
+
         if (path == "/api/sales/calculate" || path == "/api/sales/cashdesk/submit")
         {
+            if (ErpUnavailable)
+            {
+                return await JsonAsync(HttpStatusCode.ServiceUnavailable, new { error = "ERP unavailable" });
+            }
+
             var body = request.Content is null
                 ? string.Empty
                 : await request.Content.ReadAsStringAsync(cancellationToken);
@@ -186,6 +293,11 @@ internal sealed class CashDeskTestFactory : WebApplicationFactory<Program>
 
         if (path == "/api/sales/1001")
         {
+            if (ErpUnavailable)
+            {
+                return await JsonAsync(HttpStatusCode.ServiceUnavailable, new { error = "ERP unavailable" });
+            }
+
             return await JsonAsync(HttpStatusCode.OK, new
             {
                 id = 1001,
@@ -224,7 +336,7 @@ internal sealed class CashDeskTestFactory : WebApplicationFactory<Program>
                 receiptId = 1001;
             }
 
-            if (ErpUnavailableOnConfirm)
+            if (ErpUnavailable || ErpUnavailableOnConfirm)
             {
                 return await JsonAsync(HttpStatusCode.ServiceUnavailable, new
                 {

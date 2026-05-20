@@ -59,22 +59,37 @@ public sealed class EmailReceiptsController : ControllerBase
     {
         if (string.IsNullOrWhiteSpace(request.CustomerEmail))
         {
-            return "Email покупателя не указан";
+            return "Введите email покупателя";
         }
 
         if (!EmailRegex.IsMatch(request.CustomerEmail.Trim()))
         {
-            return "Email покупателя указан неверно";
+            return "Некорректный email";
         }
 
-        if (string.IsNullOrWhiteSpace(request.ReceiptText))
+        if (string.Equals(request.DocumentType, EmailDocumentTypes.Invoice, StringComparison.OrdinalIgnoreCase))
         {
-            return "Текст чека не указан";
+            if (request.Invoice is null)
+            {
+                return "PDF-документ не сформирован";
+            }
+
+            if (string.IsNullOrWhiteSpace(request.Invoice.InvoiceNumber) || request.Invoice.TotalAmount <= 0)
+            {
+                return "PDF-документ не сформирован";
+            }
+
+            return null;
         }
 
-        if (request.TotalAmount <= 0)
+        if (request.Receipt is null)
         {
-            return "Сумма чека должна быть больше нуля";
+            return "PDF-документ не сформирован";
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Receipt.LocalReceiptId) || request.Receipt.TotalAmount <= 0)
+        {
+            return "PDF-документ не сформирован";
         }
 
         return null;

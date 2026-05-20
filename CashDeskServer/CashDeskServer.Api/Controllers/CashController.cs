@@ -5,12 +5,14 @@ using CashDeskServer.Api.Models.Cash;
 using CashDeskServer.Api.Models.Messaging;
 using CashDeskServer.Api.Services.Acquiring;
 using CashDeskServer.Api.Services.Audit;
+using CashDeskServer.Api.Services.ProductCache;
 using CashDeskServer.Api.State;
 using CashDeskServer.Api.Workstation;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 
 namespace CashDeskServer.Api.Controllers;
 
@@ -27,6 +29,11 @@ public sealed class CashController : ControllerBase
     private readonly WorkstationCodeProvider _workstationCodeProvider;
     private readonly IStripeAcquiringService _stripeAcquiringService;
     private readonly ICashOperationLogger _operationLogger;
+    private readonly IProductCacheService _productCacheService;
+    private readonly IErpAvailabilityService _erpAvailabilityService;
+    private readonly OfflineModeOptions _offlineModeOptions;
+    private readonly ProductCacheOptions _productCacheOptions;
+    private readonly string _internalSharedKey;
     private readonly ILogger<CashController> _logger;
 
     public CashController(
@@ -36,6 +43,11 @@ public sealed class CashController : ControllerBase
         WorkstationCodeProvider workstationCodeProvider,
         IStripeAcquiringService? stripeAcquiringService = null,
         ICashOperationLogger? operationLogger = null,
+        IProductCacheService? productCacheService = null,
+        IErpAvailabilityService? erpAvailabilityService = null,
+        IOptions<OfflineModeOptions>? offlineModeOptions = null,
+        IOptions<ProductCacheOptions>? productCacheOptions = null,
+        IConfiguration? configuration = null,
         ILogger<CashController>? logger = null)
     {
         _erpClient = erpClient;
@@ -44,7 +56,29 @@ public sealed class CashController : ControllerBase
         _workstationCodeProvider = workstationCodeProvider;
         _stripeAcquiringService = stripeAcquiringService ?? new DisabledStripeAcquiringService();
         _operationLogger = operationLogger ?? NoopCashOperationLogger.Instance;
+        _productCacheService = productCacheService ?? new DisabledProductCacheService();
+        _erpAvailabilityService = erpAvailabilityService ?? new AlwaysOnlineErpAvailabilityService();
+        _offlineModeOptions = offlineModeOptions?.Value ?? new OfflineModeOptions();
+        _productCacheOptions = productCacheOptions?.Value ?? new ProductCacheOptions();
+        _internalSharedKey = configuration?["InternalApi:SharedKey"]
+            ?? configuration?["Erp:InternalSharedKey"]
+            ?? "internal-shared-key";
         _logger = logger ?? NullLogger<CashController>.Instance;
+    }
+
+    [HttpGet("status")]
+    public async Task<IActionResult> Status(CancellationToken cancellationToken)
+    {
+        var mode = await _erpAvailabilityService.GetCurrentModeAsync(cancellationToken);
+        var availability = _erpAvailabilityService.GetSnapshot();
+        var cacheStatus = await _productCacheService.GetStatusAsync(cancellationToken);
+
+        return Ok(new CashDeskStatusResponse(
+            mode,
+            availability.ErpAvailable,
+            availability.LastErpCheckAt,
+            cacheStatus.LastProductCacheUpdateAt,
+            cacheStatus.CachedProductsCount));
     }
 
     [HttpPost("receipts/draft")]
@@ -110,10 +144,11 @@ public sealed class CashController : ControllerBase
 
         try
         {
-            var product = await _erpClient.GetProductByIdAsync(
-                request.ProductId,
-                _sessionState.CashierToken!,
-                cancellationToken);
+            var product = await ResolveProductByIdAsync(request.ProductId, cancellationToken);
+            if (product is null && !await _erpAvailabilityService.IsErpAvailableAsync(cancellationToken))
+            {
+                return NotFound(new { error = "ERP недоступна, а товар не найден в локальном кеше" });
+            }
 
             if (product is null)
             {
@@ -167,10 +202,11 @@ public sealed class CashController : ControllerBase
 
         try
         {
-            var product = await _erpClient.GetProductByBarcodeAsync(
-                barcode.Trim(),
-                _sessionState.CashierToken!,
-                cancellationToken);
+            var product = await ResolveProductByBarcodeAsync(barcode.Trim(), cancellationToken);
+            if (product is null && !await _erpAvailabilityService.IsErpAvailableAsync(cancellationToken))
+            {
+                return NotFound(new { error = "ERP недоступна, а товар не найден в локальном кеше" });
+            }
 
             if (product is null)
             {
@@ -209,10 +245,11 @@ public sealed class CashController : ControllerBase
 
         try
         {
-            var product = await _erpClient.GetProductByBarcodeAsync(
-                request.Barcode.Trim(),
-                _sessionState.CashierToken!,
-                cancellationToken);
+            var product = await ResolveProductByBarcodeAsync(request.Barcode.Trim(), cancellationToken);
+            if (product is null && !await _erpAvailabilityService.IsErpAvailableAsync(cancellationToken))
+            {
+                return NotFound(new { error = "ERP недоступна, а товар не найден в локальном кеше" });
+            }
 
             if (product is null)
             {
@@ -339,6 +376,54 @@ public sealed class CashController : ControllerBase
         return await SendDraftToErpInternalAsync(localReceiptId, cancellationToken);
     }
 
+    [HttpPost("receipts/{localReceiptId}/calculate-no-loyalty")]
+    public async Task<IActionResult> CalculateDraftWithoutLoyalty(
+        [FromRoute] string localReceiptId,
+        CancellationToken cancellationToken)
+    {
+        var readinessError = await CheckCashReadinessAsync(cancellationToken);
+        if (readinessError.Result is not null)
+        {
+            return readinessError.Result;
+        }
+
+        if (!await _erpAvailabilityService.IsErpAvailableAsync(cancellationToken))
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = "ERP недоступна. Проведение продаж невозможно"
+            });
+        }
+
+        try
+        {
+            var receipt = await _storage.MarkReceiptReadyWithoutLoyaltyAsync(localReceiptId, cancellationToken);
+            await _operationLogger.LogAsync(
+                "ReceiptCalculatedWithoutLoyalty",
+                "Чек рассчитан без лояльности",
+                receipt.ShiftId,
+                receipt.LocalReceiptId,
+                new { receipt.InitialAmount, receipt.FinalAmount },
+                cancellationToken);
+
+            return Ok(new SendReceiptToErpResponse(
+                receipt.LocalReceiptId,
+                receipt.ErpReceiptId,
+                receipt.CorrelationId,
+                receipt.Status,
+                "Чек рассчитан без лояльности.",
+                receipt));
+        }
+        catch (InvalidOperationException ex) when (ex.Message == "Чек не найден")
+        {
+            return NotFound(new { error = ex.Message });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+    }
+
     [HttpPost("receipts/{localReceiptId}/send-to-erp")]
     public Task<IActionResult> SendDraftToErp(
         [FromRoute] string localReceiptId,
@@ -376,6 +461,31 @@ public sealed class CashController : ControllerBase
         var erpItems = MergeItemsForErp(receipt.Items);
         var erpInitialAmount = erpItems.Sum(x => x.LineTotal);
         var correlationId = $"cashdesk-{receipt.LocalReceiptId}-{Guid.NewGuid():N}";
+
+        if (await ShouldUseOfflineModeAsync(cancellationToken))
+        {
+            var offlineMessage = "ERP недоступна. Чек рассчитан без лояльности и будет синхронизирован позже.";
+            var offlineReceipt = await _storage.MarkReceiptReadyForOfflinePaymentAsync(
+                localReceiptId,
+                offlineMessage,
+                cancellationToken);
+
+            await _operationLogger.LogAsync(
+                "ReceiptCalculatedOffline",
+                "Чек рассчитан без лояльности",
+                offlineReceipt.ShiftId,
+                offlineReceipt.LocalReceiptId,
+                new { offlineReceipt.InitialAmount, offlineReceipt.FinalAmount, offlineReceipt.SyncStatus },
+                cancellationToken);
+
+            return Ok(new SendReceiptToErpResponse(
+                offlineReceipt.LocalReceiptId,
+                offlineReceipt.ErpReceiptId,
+                offlineReceipt.CorrelationId,
+                offlineReceipt.Status,
+                offlineMessage,
+                offlineReceipt));
+        }
 
         var payload = new ErpSubmitReceiptRequest(
             "POS",
@@ -459,6 +569,23 @@ public sealed class CashController : ControllerBase
         }
         catch (ExternalApiException ex)
         {
+            if (IsErpUnavailable(ex) && _productCacheOptions.AllowOfflineMode && _offlineModeOptions.Enabled)
+            {
+                var offlineMessage = "ERP недоступна. Чек рассчитан без лояльности и будет синхронизирован позже.";
+                var offlineReceipt = await _storage.MarkReceiptReadyForOfflinePaymentAsync(
+                    localReceiptId,
+                    offlineMessage,
+                    cancellationToken);
+
+                return Ok(new SendReceiptToErpResponse(
+                    offlineReceipt.LocalReceiptId,
+                    offlineReceipt.ErpReceiptId,
+                    offlineReceipt.CorrelationId,
+                    offlineReceipt.Status,
+                    offlineMessage,
+                    offlineReceipt));
+            }
+
             await _storage.MarkReceiptFailedAsync(
                 localReceiptId,
                 ex.Details ?? ex.Message,
@@ -693,6 +820,18 @@ public sealed class CashController : ControllerBase
             return NotFound(new { error = "Платёж не найден" });
         }
 
+        if (externalPayment.Status is "Ignored" or "Conflict" or "AlreadyPaid")
+        {
+            var completedReceipt = await _storage.GetReceiptAsync(externalPayment.LocalReceiptId, null, cancellationToken);
+            return Ok(new CardPaymentStatusResponse(
+                externalPayment.ProviderPaymentId,
+                externalPayment.Provider,
+                "AlreadyPaid",
+                false,
+                "Чек уже оплачен другим способом",
+                completedReceipt));
+        }
+
         try
         {
             var status = await _stripeAcquiringService.GetCheckoutSessionStatusAsync(
@@ -713,12 +852,47 @@ public sealed class CashController : ControllerBase
                 return NotFound(new { error = "Чек не найден" });
             }
 
+            var hasLinkedPayment = receipt.Payments.Any(x =>
+                string.Equals(x.ExternalProvider, updatedPayment.Provider, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(x.ExternalPaymentId, updatedPayment.ProviderPaymentId, StringComparison.OrdinalIgnoreCase));
+
             if (status.Status == "Succeeded")
             {
-                if (!receipt.Payments.Any(x =>
-                        string.Equals(x.ExternalProvider, updatedPayment.Provider, StringComparison.OrdinalIgnoreCase)
-                        && string.Equals(x.ExternalPaymentId, updatedPayment.ProviderPaymentId, StringComparison.OrdinalIgnoreCase)))
+                if (!hasLinkedPayment)
                 {
+                    if (IsReceiptClosedForAdditionalPayments(receipt))
+                    {
+                        updatedPayment = await _storage.UpdateExternalPaymentStatusAsync(
+                            updatedPayment.ProviderPaymentId,
+                            updatedPayment.ProviderPaymentIntentId,
+                            "Ignored",
+                            updatedPayment.PaidAt,
+                            "Чек уже оплачен другим способом",
+                            cancellationToken);
+
+                        await _operationLogger.LogAsync(
+                            "PaymentIgnored",
+                            "Поздний Stripe-платёж помечен как ignored, так как чек уже оплачен другим способом",
+                            receipt.ShiftId,
+                            receipt.LocalReceiptId,
+                            new
+                            {
+                                updatedPayment.Provider,
+                                updatedPayment.ProviderPaymentId,
+                                updatedPayment.Amount,
+                                updatedPayment.Status
+                            },
+                            cancellationToken);
+
+                        return Ok(new CardPaymentStatusResponse(
+                            updatedPayment.ProviderPaymentId,
+                            updatedPayment.Provider,
+                            "AlreadyPaid",
+                            false,
+                            "Чек уже оплачен другим способом",
+                            receipt));
+                    }
+
                     receipt = await _storage.UpdateReceiptPaymentAsync(
                         receipt.LocalReceiptId,
                         "Card",
@@ -754,34 +928,12 @@ public sealed class CashController : ControllerBase
                     receipt));
             }
 
-            if (status.Status == "Canceled")
-            {
-                return Ok(new CardPaymentStatusResponse(
-                    updatedPayment.ProviderPaymentId,
-                    updatedPayment.Provider,
-                    updatedPayment.Status,
-                    false,
-                    status.ErrorMessage ?? "Платёж отменён",
-                    receipt));
-            }
-
-            if (status.Status == "Failed")
-            {
-                return Ok(new CardPaymentStatusResponse(
-                    updatedPayment.ProviderPaymentId,
-                    updatedPayment.Provider,
-                    updatedPayment.Status,
-                    false,
-                    status.ErrorMessage ?? "Не удалось проверить платёж",
-                    receipt));
-            }
-
             return Ok(new CardPaymentStatusResponse(
                 updatedPayment.ProviderPaymentId,
                 updatedPayment.Provider,
                 updatedPayment.Status,
                 false,
-                "Платёж пока не завершён",
+                GetStripePaymentStatusMessage(updatedPayment.Status, status.ErrorMessage),
                 receipt));
         }
         catch (InvalidOperationException ex)
@@ -834,6 +986,18 @@ public sealed class CashController : ControllerBase
         try
         {
             var currentReceipt = await _storage.GetReceiptAsync(request.LocalReceiptId, null, cancellationToken);
+            if (currentReceipt is not null && currentReceipt.IsOfflineCreated)
+            {
+                if (paymentType == "Cash" && !_offlineModeOptions.AllowCash)
+                {
+                    return BadRequest(new { error = "Оплата наличными недоступна в offline-режиме." });
+                }
+
+                if (paymentType == "Card" && !_offlineModeOptions.AllowCard)
+                {
+                    return BadRequest(new { error = "Оплата картой недоступна в offline-режиме." });
+                }
+            }
             if (currentReceipt is null)
             {
                 return NotFound(new { error = "Чек не найден" });
@@ -877,6 +1041,11 @@ public sealed class CashController : ControllerBase
             else if (paymentType == "Card" && request.Amount > remainingBeforePayment)
             {
                 return BadRequest(new { error = "Картой нельзя оплатить больше остатка по чеку" });
+            }
+
+            if (paymentType == "GiftCertificate" && currentReceipt.IsOfflineCreated && !_offlineModeOptions.AllowCertificate)
+            {
+                return BadRequest(new { error = "Оплата сертификатом недоступна в offline-режиме, потому что сертификат нужно проверить в ERP." });
             }
 
             if (paymentType == "GiftCertificate")
@@ -1249,9 +1418,50 @@ public sealed class CashController : ControllerBase
             return BadRequest(new { error = "Чек ещё не готов к подтверждению оплаты" });
         }
 
-        if (receipt.Status != "Paid" && receipt.Status != "SyncPending" && receipt.Status != "SyncFailed")
+        if (receipt.Status == "CompletedOffline")
+        {
+            return Ok(new
+            {
+                Receipt = receipt,
+                Message = "Чек ожидает синхронизации с ERP"
+            });
+        }
+
+        if (receipt.Status == "Paid" && receipt.SyncStatus is "Pending" or "Processing" or "Failed")
+        {
+            return Ok(new
+            {
+                Receipt = receipt,
+                Message = "Подтверждение оплаты ожидает отправки в ERP"
+            });
+        }
+
+        if (receipt.Status is "SyncPending" or "SyncFailed")
+        {
+            return Ok(new
+            {
+                Receipt = receipt,
+                Message = receipt.IsOfflineCreated
+                    ? "Чек ожидает синхронизации с ERP"
+                    : "Подтверждение оплаты ожидает отправки в ERP"
+            });
+        }
+
+        if (receipt.Status == "CompletedOffline")
         {
             return BadRequest(new { error = "Сначала оплатите чек" });
+        }
+
+        if (receipt.IsOfflineCreated && receipt.ErpReceiptId <= 0)
+        {
+            return await ConfirmOfflineReceiptAsync(receipt, cancellationToken);
+        }
+
+        if (!receipt.IsOfflineCreated
+            && receipt.ErpReceiptId <= 0
+            && receipt.CorrelationId?.StartsWith("mobile-no-loyalty-", StringComparison.Ordinal) == true)
+        {
+            return await ConfirmOfflineReceiptAsync(receipt, cancellationToken);
         }
 
         if (receipt.ErpReceiptId <= 0)
@@ -1270,7 +1480,9 @@ public sealed class CashController : ControllerBase
                 x.PaymentType,
                 x.Amount,
                 x.PaidAt,
-                x.CertificateCode))
+                x.CertificateCode,
+                x.ExternalProvider,
+                x.ExternalPaymentId))
             .ToList();
 
         var payload = new ErpReceiptWorkflowRequest(
@@ -1349,6 +1561,225 @@ public sealed class CashController : ControllerBase
         {
             return BadRequest(new { error = ex.Message });
         }
+    }
+
+    private async Task<IActionResult> ConfirmNoLoyaltyReceiptAsync(
+        LocalReceipt receipt,
+        CancellationToken cancellationToken)
+    {
+        if (receipt.Status != "Paid")
+        {
+            return BadRequest(new { error = "Чек не оплачен полностью" });
+        }
+
+        if (!await _erpAvailabilityService.IsErpAvailableAsync(cancellationToken))
+        {
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new
+            {
+                error = "ERP недоступна. Проведение продаж невозможно"
+            });
+        }
+
+        var payload = BuildOnlineNoLoyaltyImportPayload(receipt);
+
+        try
+        {
+            var erpResult = await _erpClient.ImportOfflineReceiptAsync(
+                payload,
+                _internalSharedKey,
+                cancellationToken);
+            if (!string.Equals(erpResult.Status, "Confirmed", StringComparison.OrdinalIgnoreCase))
+            {
+                return BadRequest(new { error = "ERP не подтвердила покупку" });
+            }
+
+            var confirmedReceipt = await _storage.MarkReceiptConfirmedAsync(receipt.LocalReceiptId, cancellationToken);
+            await _operationLogger.LogAsync(
+                "ReceiptConfirmedWithoutLoyalty",
+                "Покупка без лояльности подтверждена",
+                confirmedReceipt.ShiftId,
+                confirmedReceipt.LocalReceiptId,
+                new { erpResult.ReceiptId, confirmedReceipt.FinalAmount },
+                cancellationToken);
+
+            return Ok(new ConfirmReceiptResponse(confirmedReceipt, erpResult));
+        }
+        catch (ExternalApiException ex)
+        {
+            return StatusCode(ex.StatusCode, new
+            {
+                error = "Не удалось подтвердить чек",
+                details = ex.Details ?? ex.Message
+            });
+        }
+        catch (InvalidOperationException ex)
+        {
+            return BadRequest(new { error = ex.Message });
+        }
+    }
+
+    private async Task<IActionResult> ConfirmOfflineReceiptAsync(
+        LocalReceipt receipt,
+        CancellationToken cancellationToken)
+    {
+        var completedReceipt = receipt.Status == "CompletedOffline"
+            ? receipt
+            : await _storage.MarkReceiptCompletedOfflineAsync(
+                receipt.LocalReceiptId,
+                "Чек будет синхронизирован после восстановления ERP",
+                cancellationToken);
+        var payload = BuildOfflineImportPayload(completedReceipt);
+        var pendingReceipt = await SavePendingSyncAsync(
+            completedReceipt.LocalReceiptId,
+            "SubmitOfflineReceipt",
+            payload,
+            "Чек будет синхронизирован после восстановления ERP",
+            cancellationToken);
+
+        return StatusCode(StatusCodes.Status202Accepted, new
+        {
+            message = "ERP недоступна. Чек сохранён локально и будет синхронизирован после восстановления ERP.",
+            receipt = pendingReceipt
+        });
+    }
+
+    private ErpImportOfflineReceiptRequest BuildOfflineImportPayload(LocalReceipt receipt)
+    {
+        var items = MergeItemsForErp(receipt.Items);
+        var payments = receipt.Payments
+            .OrderBy(x => x.PaidAt)
+            .ThenBy(x => x.Id)
+            .Select(x => new ErpReceiptPaymentRequest(
+                x.PaymentType,
+                x.Amount,
+                x.PaidAt,
+                x.CertificateCode,
+                x.ExternalProvider,
+                x.ExternalPaymentId))
+            .ToList();
+        var paidAt = receipt.Payments
+            .OrderByDescending(x => x.PaidAt)
+            .FirstOrDefault()
+            ?.PaidAt;
+
+        return new ErpImportOfflineReceiptRequest(
+            "POS",
+            receipt.InitialAmount,
+            receipt.FinalAmount,
+            receipt.WorkstationCode,
+            items,
+            receipt.LocalReceiptId,
+            receipt.CashierLogin,
+            receipt.CashierName,
+            receipt.ShiftId,
+            receipt.CustomerPhone,
+            receipt.PaymentType,
+            receipt.PaidAmount,
+            paidAt ?? DateTime.UtcNow,
+            payments,
+            true,
+            false,
+            receipt.CreatedAt,
+            receipt.CorrelationId);
+    }
+
+    private ErpImportOfflineReceiptRequest BuildOnlineNoLoyaltyImportPayload(LocalReceipt receipt)
+    {
+        var items = MergeItemsForErp(receipt.Items);
+        var payments = receipt.Payments
+            .OrderBy(x => x.PaidAt)
+            .ThenBy(x => x.Id)
+            .Select(x => new ErpReceiptPaymentRequest(
+                x.PaymentType,
+                x.Amount,
+                x.PaidAt,
+                x.CertificateCode,
+                x.ExternalProvider,
+                x.ExternalPaymentId))
+            .ToList();
+        var paidAt = receipt.Payments
+            .OrderByDescending(x => x.PaidAt)
+            .FirstOrDefault()
+            ?.PaidAt;
+
+        return new ErpImportOfflineReceiptRequest(
+            "POS",
+            receipt.InitialAmount,
+            receipt.FinalAmount,
+            receipt.WorkstationCode,
+            items,
+            receipt.LocalReceiptId,
+            receipt.CashierLogin,
+            receipt.CashierName,
+            receipt.ShiftId,
+            null,
+            receipt.PaymentType,
+            receipt.PaidAmount,
+            paidAt ?? DateTime.UtcNow,
+            payments,
+            true,
+            false,
+            receipt.CreatedAt,
+            receipt.CorrelationId);
+    }
+
+    private async Task<ErpProductDto?> ResolveProductByBarcodeAsync(string barcode, CancellationToken cancellationToken)
+    {
+        if (string.IsNullOrWhiteSpace(barcode))
+        {
+            return null;
+        }
+
+        var cached = await _productCacheService.GetByBarcodeAsync(barcode, cancellationToken);
+        if (cached is not null)
+        {
+            return cached;
+        }
+
+        if (await ShouldUseOfflineModeAsync(cancellationToken) || string.IsNullOrWhiteSpace(_sessionState.CashierToken))
+        {
+            return null;
+        }
+
+        var online = await _erpClient.GetProductByBarcodeAsync(barcode, _sessionState.CashierToken!, cancellationToken);
+        if (online is not null)
+        {
+            await _productCacheService.UpsertProductAsync(online, cancellationToken);
+        }
+
+        return online;
+    }
+
+    private async Task<ErpProductDto?> ResolveProductByIdAsync(int productId, CancellationToken cancellationToken)
+    {
+        var cached = await _productCacheService.GetByErpProductIdAsync(productId, cancellationToken);
+        if (cached is not null)
+        {
+            return cached;
+        }
+
+        if (await ShouldUseOfflineModeAsync(cancellationToken) || string.IsNullOrWhiteSpace(_sessionState.CashierToken))
+        {
+            return null;
+        }
+
+        var online = await _erpClient.GetProductByIdAsync(productId, _sessionState.CashierToken!, cancellationToken);
+        if (online is not null)
+        {
+            await _productCacheService.UpsertProductAsync(online, cancellationToken);
+        }
+
+        return online;
+    }
+
+    private async Task<bool> ShouldUseOfflineModeAsync(CancellationToken cancellationToken)
+    {
+        if (!_offlineModeOptions.Enabled || !_productCacheOptions.AllowOfflineMode)
+        {
+            return false;
+        }
+
+        return !await _erpAvailabilityService.IsErpAvailableAsync(cancellationToken);
     }
 
     private async Task<(IActionResult? Result, string? ShiftId)> CheckCashReadinessAsync(CancellationToken cancellationToken)
@@ -1502,6 +1933,25 @@ public sealed class CashController : ControllerBase
     {
         return PaymentTypes.FirstOrDefault(x =>
             string.Equals(x, paymentType, StringComparison.OrdinalIgnoreCase));
+    }
+
+    private static bool IsReceiptClosedForAdditionalPayments(LocalReceipt receipt)
+    {
+        return receipt.PaidAmount >= receipt.FinalAmount
+            || receipt.Status is "Paid" or "CompletedOffline" or "Confirmed" or "Fiscalized" or "SyncPending" or "SyncFailed";
+    }
+
+    private static string GetStripePaymentStatusMessage(string status, string? providerMessage)
+    {
+        return status switch
+        {
+            "Canceled" => "Платёж Stripe отменён",
+            "Expired" => "Платёж Stripe истёк",
+            "AlreadyPaid" or "Ignored" or "Conflict" => "Чек уже оплачен другим способом",
+            "Failed" when !string.IsNullOrWhiteSpace(providerMessage) => providerMessage,
+            "Failed" => "Платёж Stripe не завершён. Можно выбрать другой способ оплаты.",
+            _ => "Платёж Stripe пока не подтверждён"
+        };
     }
 
     private static string GetPaymentMessage(string paymentType)

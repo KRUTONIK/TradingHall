@@ -28,6 +28,7 @@ public sealed class MainForm : Form
     private bool _calculationResultDialogOpen;
 
     private readonly Label _connectionLabel = new();
+    private readonly Label _modeLabel = new();
     private readonly Label _cashierLabel = new();
     private readonly Label _workstationLabel = new();
     private readonly Label _shiftLabel = new();
@@ -59,7 +60,6 @@ public sealed class MainForm : Form
     private readonly DateTimePicker _adminDateToPicker = new();
     private Button? _newReceiptButton;
     private Button? _recognizeBarcodeButton;
-    private Button? _updateItemButton;
     private Button? _deleteItemButton;
     private Button? _calculateButton;
     private Button? _refreshReceiptStatusButton;
@@ -114,15 +114,16 @@ public sealed class MainForm : Form
         {
             Dock = DockStyle.Top,
             Height = 82,
-            ColumnCount = 9,
+            ColumnCount = 10,
             Padding = new Padding(10),
             BackColor = Color.FromArgb(245, 247, 250)
         };
 
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 18));
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16));
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 16));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 18));
-        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 18));
-        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 20));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
@@ -130,19 +131,21 @@ public sealed class MainForm : Form
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Absolute, 150));
 
         _connectionLabel.Text = "Сервер: не проверен";
+        _modeLabel.Text = "Режим: не определён";
         _cashierLabel.Text = $"Кассир: {_login.DisplayName ?? _login.Role}";
         _workstationLabel.Text = $"Рабочее место: {_config.Workstation.WorkstationCode}";
         _shiftLabel.Text = "Смена: не открыта";
 
         panel.Controls.Add(TopLabel(_connectionLabel), 0, 0);
-        panel.Controls.Add(TopLabel(_cashierLabel), 1, 0);
-        panel.Controls.Add(TopLabel(_workstationLabel), 2, 0);
-        panel.Controls.Add(TopLabel(_shiftLabel), 3, 0);
-        panel.Controls.Add(TopButton("Обновить статус", async () => await RefreshAllAsync()), 4, 0);
-        panel.Controls.Add(TopButton("Проверить рабочее место", EnsureWorkstationAsync), 5, 0);
-        panel.Controls.Add(TopButton("Открыть смену", OpenShiftAsync), 6, 0);
-        panel.Controls.Add(TopButton("Закрыть смену", CloseShiftAsync), 7, 0);
-        panel.Controls.Add(TopButton("Принтер", OpenPrinterSettingsAsync), 8, 0);
+        panel.Controls.Add(TopLabel(_modeLabel), 1, 0);
+        panel.Controls.Add(TopLabel(_cashierLabel), 2, 0);
+        panel.Controls.Add(TopLabel(_workstationLabel), 3, 0);
+        panel.Controls.Add(TopLabel(_shiftLabel), 4, 0);
+        panel.Controls.Add(TopButton("Обновить статус", async () => await RefreshAllAsync()), 5, 0);
+        panel.Controls.Add(TopButton("Проверить рабочее место", EnsureWorkstationAsync), 6, 0);
+        panel.Controls.Add(TopButton("Открыть смену", OpenShiftAsync), 7, 0);
+        panel.Controls.Add(TopButton("Закрыть смену", CloseShiftAsync), 8, 0);
+        panel.Controls.Add(TopButton("Принтер", OpenPrinterSettingsAsync), 9, 0);
 
         return panel;
     }
@@ -226,7 +229,6 @@ public sealed class MainForm : Form
 
         _newReceiptButton = AddButtonRow(panel, "Новый чек", CreateDraftAsync);
         _recognizeBarcodeButton = AddButtonRow(panel, "Распознать штрихкод с фото", RecognizeBarcodeFromImageAsync);
-        _updateItemButton = AddButtonRow(panel, "Изменить количество", UpdateItemQuantityAsync);
         _deleteItemButton = AddButtonRow(panel, "Удалить товар", DeleteItemAsync);
 
         group.Controls.Add(panel);
@@ -250,6 +252,10 @@ public sealed class MainForm : Form
         _receiptItemsGrid.Dock = DockStyle.Fill;
         _receiptItemsGrid.ReadOnly = true;
         _receiptItemsGrid.AutoGenerateColumns = true;
+        _receiptItemsGrid.AllowUserToAddRows = false;
+        _receiptItemsGrid.AllowUserToDeleteRows = false;
+        _receiptItemsGrid.EditMode = DataGridViewEditMode.EditProgrammatically;
+        _receiptItemsGrid.MultiSelect = false;
         _receiptItemsGrid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
         group.Controls.Add(_receiptItemsGrid);
         return group;
@@ -362,8 +368,19 @@ public sealed class MainForm : Form
 
         _syncQueueGrid.Dock = DockStyle.Fill;
         _syncQueueGrid.ReadOnly = true;
-        _syncQueueGrid.AutoGenerateColumns = true;
+        _syncQueueGrid.AutoGenerateColumns = false;
         _syncQueueGrid.SelectionMode = DataGridViewSelectionMode.FullRowSelect;
+        _syncQueueGrid.Columns.AddRange([
+            new DataGridViewTextBoxColumn { HeaderText = "Id", DataPropertyName = nameof(SyncQueueDisplayItem.Id), Width = 70 },
+            new DataGridViewTextBoxColumn { HeaderText = "Чек", DataPropertyName = nameof(SyncQueueDisplayItem.LocalReceiptId), Width = 190 },
+            new DataGridViewTextBoxColumn { HeaderText = "Операция", DataPropertyName = nameof(SyncQueueDisplayItem.OperationType), Width = 220 },
+            new DataGridViewTextBoxColumn { HeaderText = "Статус", DataPropertyName = nameof(SyncQueueDisplayItem.Status), Width = 170 },
+            new DataGridViewTextBoxColumn { HeaderText = "Попытки", DataPropertyName = nameof(SyncQueueDisplayItem.TryCount), Width = 85 },
+            new DataGridViewTextBoxColumn { HeaderText = "Последняя ошибка", DataPropertyName = nameof(SyncQueueDisplayItem.LastError), AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill },
+            new DataGridViewTextBoxColumn { HeaderText = "Создано", DataPropertyName = nameof(SyncQueueDisplayItem.CreatedAt), Width = 150, DefaultCellStyle = new DataGridViewCellStyle { Format = "dd.MM.yyyy HH:mm:ss" } },
+            new DataGridViewTextBoxColumn { HeaderText = "Последняя попытка", DataPropertyName = nameof(SyncQueueDisplayItem.LastTryAt), Width = 150, DefaultCellStyle = new DataGridViewCellStyle { Format = "dd.MM.yyyy HH:mm:ss" } },
+            new DataGridViewTextBoxColumn { HeaderText = "Завершено", DataPropertyName = nameof(SyncQueueDisplayItem.CompletedAt), Width = 150, DefaultCellStyle = new DataGridViewCellStyle { Format = "dd.MM.yyyy HH:mm:ss" } }
+        ]);
 
         panel.Controls.Add(_syncQueueGrid);
         panel.Controls.Add(top);
@@ -512,8 +529,35 @@ public sealed class MainForm : Form
 
     private async Task RefreshServerStatusAsync()
     {
-        await _api.Sync.GetStatusAsync();
-        _connectionLabel.Text = "Сервер: подключен";
+        try
+        {
+            await _api.Sync.GetStatusAsync();
+            var status = await _api.Receipt.GetCashDeskStatusAsync();
+
+            _connectionLabel.Text = "Сервер: подключен";
+            UpdateCashDeskModeView(status);
+        }
+        catch (ApiException)
+        {
+            _connectionLabel.Text = "Сервер: недоступен";
+            _modeLabel.Text = "Режим: недоступен";
+            _modeLabel.ForeColor = Color.DarkRed;
+            throw;
+        }
+    }
+
+    private void UpdateCashDeskModeView(CashDeskStatusDto status)
+    {
+        if (string.Equals(status.Mode, "Offline", StringComparison.OrdinalIgnoreCase))
+        {
+            _modeLabel.Text = "Режим: Offline";
+            _modeLabel.ForeColor = Color.DarkOrange;
+            SetStatus("Offline-режим: работаем по локальному кешу товаров");
+            return;
+        }
+
+        _modeLabel.Text = "Режим: Online";
+        _modeLabel.ForeColor = Color.DarkGreen;
     }
 
     private async Task EnsureWorkstationAsync()
@@ -630,7 +674,7 @@ public sealed class MainForm : Form
         }
         catch (ApiException ex) when (ex.StatusCode == 404)
         {
-            MessageBox.Show($"Товар со штрихкодом {barcode} не найден", "Штрихкод", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+            MessageBox.Show(ex.Message, "Штрихкод", MessageBoxButtons.OK, MessageBoxIcon.Warning);
             return;
         }
 
@@ -654,40 +698,6 @@ public sealed class MainForm : Form
             "Чек",
             MessageBoxButtons.OK,
             MessageBoxIcon.Information);
-    }
-
-    private async Task UpdateItemQuantityAsync()
-    {
-        if (!RequireReceipt())
-        {
-            return;
-        }
-
-        var item = GetSelectedReceiptItem();
-        if (item is null)
-        {
-            MessageBox.Show("Выберите товар в таблице", "Чек", MessageBoxButtons.OK, MessageBoxIcon.Warning);
-            return;
-        }
-
-        var product = new ErpProductDto
-        {
-            Id = item.ProductId,
-            Name = item.ProductName ?? $"Товар {item.ProductId}",
-            Barcode = item.Barcode,
-            Price = item.Price
-        };
-        var quantity = AskQuantityForRecognizedProduct(product, item.Barcode ?? item.ProductId.ToString());
-        if (quantity is null)
-        {
-            return;
-        }
-
-        _currentReceipt = await _api.Receipt.UpdateItemAsync(
-            _currentReceipt!.LocalReceiptId,
-            item.ProductId,
-            quantity.Value);
-        RefreshReceiptView();
     }
 
     private async Task DeleteItemAsync()
@@ -780,8 +790,18 @@ public sealed class MainForm : Form
 
         if (IsReadyForPayment(_currentReceipt))
         {
-            SetStatus("Чек готов к оплате");
+            SetStatus(_currentReceipt.IsOfflineCreated
+                ? "ERP недоступна. Чек рассчитан без лояльности."
+                : "Чек готов к оплате");
             _lastDiscountAmount = CalculateDiscount(_currentReceipt);
+            if (_currentReceipt.IsOfflineCreated && !string.IsNullOrWhiteSpace(response.Message))
+            {
+                MessageBox.Show(
+                    response.Message,
+                    "Offline-режим",
+                    MessageBoxButtons.OK,
+                    MessageBoxIcon.Information);
+            }
             await ShowCalculationResultAndMaybePayAsync(_currentReceipt);
             return;
         }
@@ -1045,10 +1065,6 @@ public sealed class MainForm : Form
         }
     }
 
-    private async Task FiscalizeAsync()
-    {
-        await FiscalizeAsync(showMessage: true);
-    }
 
     private async Task FiscalizeAsync(bool showMessage)
     {
@@ -1158,19 +1174,6 @@ public sealed class MainForm : Form
         }
     }
 
-    private async Task RollbackAsync()
-    {
-        if (!RequireReceipt())
-        {
-            return;
-        }
-
-        var response = await _api.Receipt.RollbackAsync(_currentReceipt!.LocalReceiptId, _currentReceipt.ErpReceiptId, "Откат со стороны кассы");
-        _currentReceipt = response.Receipt;
-        RefreshReceiptView();
-        MessageBox.Show("Откат выполнен.", "Откат");
-    }
-
     private async Task CancelReceiptAsync()
     {
         if (!RequireReceipt())
@@ -1218,7 +1221,18 @@ public sealed class MainForm : Form
             ? $"Есть чеки, которые ещё не отправлены в ERP. Pending: {status.PendingCount}, Failed: {status.FailedCount}"
             : $"Синхронизация в порядке. Completed: {status.CompletedCount}";
         _syncStatusLabel.ForeColor = status.HasProblems ? Color.DarkRed : Color.DarkGreen;
-        _syncQueueGrid.DataSource = await _api.Sync.GetQueueAsync();
+        _syncQueueGrid.DataSource = (await _api.Sync.GetQueueAsync())
+            .Select(x => new SyncQueueDisplayItem(
+                x.Id,
+                x.LocalReceiptId,
+                TranslateSyncOperationType(x.OperationType),
+                TranslateSyncQueueStatus(x.Status),
+                x.TryCount,
+                x.LastError,
+                x.CreatedAt,
+                x.LastTryAt,
+                x.CompletedAt))
+            .ToList();
     }
 
     private async Task LoadCashierSyncNoticeAsync()
@@ -1245,7 +1259,7 @@ public sealed class MainForm : Form
 
     private async Task RetrySelectedSyncAsync()
     {
-        if (_syncQueueGrid.CurrentRow?.DataBoundItem is not SyncQueueItemDto item)
+        if (_syncQueueGrid.CurrentRow?.DataBoundItem is not SyncQueueDisplayItem item)
         {
             MessageBox.Show("Выберите запись очереди.", "Синхронизация", MessageBoxButtons.OK, MessageBoxIcon.Information);
             return;
@@ -1359,7 +1373,7 @@ public sealed class MainForm : Form
     private static bool CanStartNewReceipt(LocalReceiptDto? receipt)
     {
         return receipt is null
-            || receipt.Status is "Confirmed" or "Fiscalized" or "RolledBack" or "Cancelled" or "Synced" or "PaymentCancelled";
+            || receipt.Status is "CompletedOffline" or "Confirmed" or "Fiscalized" or "RolledBack" or "Cancelled" or "Synced" or "PaymentCancelled";
     }
 
     private static bool CanOpenPayment(LocalReceiptDto? receipt)
@@ -1369,7 +1383,7 @@ public sealed class MainForm : Form
 
     private static bool CanPrintReceipt(LocalReceiptDto? receipt)
     {
-        return receipt?.Status is "Paid" or "Confirmed" or "Fiscalized" or "Synced";
+        return receipt?.Status is "Paid" or "CompletedOffline" or "Confirmed" or "Fiscalized" or "Synced";
     }
 
     private static bool IsReadyForPayment(LocalReceiptDto? receipt)
@@ -1404,7 +1418,9 @@ public sealed class MainForm : Form
             EarnedBonuses = 0m,
             TerminalInfo = new TerminalInfoDto
             {
-                Message = "Расчёт завершён, можно переходить к оплате"
+                Message = receipt.IsOfflineCreated
+                    ? "ERP недоступна. Чек рассчитан без лояльности и будет синхронизирован позже."
+                    : "Расчёт завершён, можно переходить к оплате"
             }
         };
     }
@@ -1468,12 +1484,11 @@ public sealed class MainForm : Form
         var hasReceipt = _currentReceipt is not null;
         var isDraft = status == "Draft";
         var isReadyForPayment = IsReceiptReadyForPayment(status) || status == "PartiallyPaid";
-        var isFinished = status is "Confirmed" or "Fiscalized" or "RolledBack" or "Cancelled" or "Synced" or "PaymentCancelled";
+        var isFinished = status is "CompletedOffline" or "Confirmed" or "Fiscalized" or "RolledBack" or "Cancelled" or "Synced" or "PaymentCancelled";
         var hasItems = _currentReceipt?.Items.Count > 0;
 
         SetEnabled(_newReceiptButton, !hasReceipt || isFinished);
         SetEnabled(_recognizeBarcodeButton, isDraft);
-        SetEnabled(_updateItemButton, isDraft);
         SetEnabled(_deleteItemButton, isDraft);
         SetEnabled(_calculateButton, isDraft && hasItems);
         SetEnabled(_refreshReceiptStatusButton, status is "SentToErp" or "WaitingForLoyalty" or "ReadyForPayment" or "Failed");
@@ -1524,6 +1539,7 @@ public sealed class MainForm : Form
             "PaymentInProgress" => "Идёт оплата",
             "PartiallyPaid" => "Частично оплачен",
             "Paid" => "Оплачен",
+            "CompletedOffline" => "Продажа завершена локально",
             "PaymentCancelled" => "Оплата отменена",
             "Confirmed" => "Подтверждён",
             "Fiscalized" => "Фискализирован",
@@ -1534,6 +1550,32 @@ public sealed class MainForm : Form
             "Synced" => "Отправлен",
             "Failed" => "Ошибка обработки",
             _ => "Нет чека"
+        };
+    }
+
+    private static string TranslateSyncQueueStatus(string? status)
+    {
+        return status switch
+        {
+            "Pending" => "Ожидает отправки",
+            "Processing" => "Отправляется",
+            "Completed" => "Синхронизировано",
+            "Synced" => "Синхронизировано",
+            "Failed" => "Ошибка, будет повтор",
+            "Ignored" => "Пропущено",
+            "Conflict" => "Конфликт",
+            _ => status ?? "-"
+        };
+    }
+
+    private static string TranslateSyncOperationType(string? operationType)
+    {
+        return operationType switch
+        {
+            "SubmitOfflineReceipt" => "Отправка offline-чека в ERP",
+            "ConfirmReceipt" => "Подтверждение оплаты в ERP",
+            "RollbackReceipt" => "Откат чека в ERP",
+            _ => operationType ?? "-"
         };
     }
 
@@ -1634,4 +1676,15 @@ public sealed class MainForm : Form
     {
         _statusText.Text = text;
     }
+
+    private sealed record SyncQueueDisplayItem(
+        int Id,
+        string LocalReceiptId,
+        string OperationType,
+        string Status,
+        int TryCount,
+        string? LastError,
+        DateTime CreatedAt,
+        DateTime? LastTryAt,
+        DateTime? CompletedAt);
 }

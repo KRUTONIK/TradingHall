@@ -4,7 +4,16 @@ public sealed record SyncProcessResult(
     int ProcessedCount,
     int CompletedCount,
     int FailedCount,
-    int StillPendingCount);
+    int StillPendingCount,
+    IReadOnlyCollection<SyncProcessError>? Errors = null)
+{
+    public int SuccessCount => CompletedCount;
+}
+
+public sealed record SyncProcessError(
+    int SyncItemId,
+    string LocalReceiptId,
+    string? LastError);
 
 public sealed record SyncStatusResponse(
     int PendingCount,
